@@ -203,6 +203,15 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   // llega un "play" antes de que venza la demora, se cancela y el
   // silencio nunca se pausa — eso es lo que protege el cambio de tema.
   const pausarSilencioTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // ¿Esta pausa la pedimos nosotros (el usuario tocó pausa, en la app o
+  // en la notificación de la pantalla de bloqueo)? Se marca ACÁ, justo
+  // antes de llamar wsRef.current.pause() a propósito, y se lee (y
+  // resetea) al toque en el handler nativo "pause" de más abajo. Sirve
+  // para distinguir esa pausa pedida de una "pausa fantasma" que el
+  // navegador/Android fuerza solo, en segundo plano, sin que nadie la
+  // haya pedido ni el tema haya llegado a su fin natural (eso dispara
+  // "finish", no "pause") — ver el porqué completo en el handler "pause".
+  const pausaIntencionalRef = useRef(false);
 
   // Intento de forzar a Android a repintar la notificación de la pantalla
   // bloqueada (para corregir el ícono de play/pausa que se le queda
@@ -361,6 +370,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       void reanudarConCebado();
     });
     navigator.mediaSession.setActionHandler("pause", () => {
+      pausaIntencionalRef.current = true;
       wsRef.current?.pause();
     });
     navigator.mediaSession.setActionHandler("nexttrack", () => {
@@ -533,11 +543,14 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
         }
       });
       ws.on("pause", () => {
-        // Puede ser porque tocamos pausa nosotros, pero en el celular
-        // también puede ser el navegador/sistema pausando por su cuenta
-        // una reproducción que arrancó sola (sin un toque) estando en
-        // segundo plano — distinguirlo bien necesitaría poder ver la
-        // consola del celular, así que por ahora al menos se avisa.
+        // ¿Esta pausa la pedimos nosotros (ver pausaIntencionalRef, seteado
+        // justo antes de togglePlay/reproducir/el botón de pausa de la
+        // notificación) o la forzó el navegador/sistema por su cuenta? Se
+        // lee y resetea ACÁ, al toque, antes de que nada async (el
+        // setTimeout de más abajo) pueda leerla ya resetada por una pausa
+        // siguiente — por eso se guarda en una const del closure.
+        const fuePausaIntencional = pausaIntencionalRef.current;
+        pausaIntencionalRef.current = false;
         //
         // NOTA sobre el bug de "ícono de pausa pegado" en la notificación
         // de pantalla bloqueada (reportado por Edgar, POCO M6 Pro /
@@ -582,11 +595,30 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
         // dispara "play" del tema siguiente mucho antes de que venza y la
         // cancela — el silencio nunca llega a pausarse ahí. Solo se
         // pausa de verdad cuando la pausa dura (una pausa genuina).
+        //
+        // PAUSA FANTASMA (reportado por Edgar: reproducción continua con
+        // la pantalla bloqueada se corta sola después de unos pocos temas
+        // — la barra queda con el tema anterior en pausa, sin ningún
+        // error ni haber llegado a su fin natural, que dispara "finish",
+        // no "pause"): el navegador/Android puede forzar una pausa real
+        // de la que no avisa con ningún evento distinto a este mismo
+        // "pause" nativo — y como antes no se distinguía de una pausa
+        // genuina del usuario, quedaba así para siempre hasta que alguien
+        // volviera a abrir la app y tocara play a mano. Reusando esta
+        // misma demora (que ya separa una pausa que se queda de la
+        // transitoria del cambio de tema): si la pausa SIGUE firme a los
+        // 500ms, NO la pedimos nosotros (fuePausaIntencional) y la
+        // reproducción continua está activa, se reintenta reanudar sola
+        // — mismo camino que reanudar a mano (reanudarConCebado), con su
+        // mismo cebado mudo para el bug de "arranca pero no suena".
         if (pausarSilencioTimeoutRef.current) clearTimeout(pausarSilencioTimeoutRef.current);
         pausarSilencioTimeoutRef.current = setTimeout(() => {
           pausarSilencioTimeoutRef.current = null;
           if (!wsRef.current?.isPlaying()) {
             audioSilencioRef.current?.pause();
+            if (!fuePausaIntencional && modoContinuoRef.current) {
+              void reanudarConCebado();
+            }
           }
         }, 500);
         if ("mediaSession" in navigator) navigator.mediaSession.playbackState = "paused";
@@ -736,6 +768,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
         // vez de playPause() directo — para PAUSAR no hace falta nada de
         // eso, pause() no tiene el problema de "éxito fantasma".
         if (wsRef.current?.isPlaying()) {
+          pausaIntencionalRef.current = true;
           wsRef.current.pause();
         } else {
           void reanudarConCebado();
@@ -748,6 +781,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
 
   const togglePlay = useCallback(() => {
     if (wsRef.current?.isPlaying()) {
+      pausaIntencionalRef.current = true;
       wsRef.current.pause();
     } else {
       void reanudarConCebado();
