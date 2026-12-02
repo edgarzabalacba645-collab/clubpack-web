@@ -346,16 +346,56 @@ export default function CatalogoPage() {
   // pedir un GROUP BY directo desde el cliente. Se llama al entrar a la
   // página y después de cualquier acción que pueda correr un track de
   // género (editarlo) o sacarlo del catálogo (borrarlo).
+  //
+  // OJO con el tope de filas por respuesta: todo proyecto de Supabase
+  // tiene un máximo de filas que devuelve una sola consulta (configurable
+  // en el dashboard, 1000 por default) — y si se excede, NO tira error:
+  // devuelve en silencio solo las primeras `tope`, como si el catálogo
+  // tuviera justo esa cantidad. Antes esta función pedía TODAS las filas
+  // de una sola vez y contaba data.length — funcionaba bien mientras el
+  // catálogo tuviera menos tracks activos que ese tope, pero en cuanto lo
+  // superó, tanto el total del encabezado como el conteo por género se
+  // quedaron pegados en ese número para siempre, sin ningún aviso. Se
+  // arma en dos partes para que ninguna dependa de ese tope, por más que
+  // el catálogo siga creciendo:
+  //  1) el total real con count:"exact"+head:true — esto lo calcula
+  //     Postgres directo (un COUNT de verdad), no se limita por el tope
+  //     de filas de la API porque nunca devuelve las filas en sí.
+  //  2) el conteo por género, paginando de a PAGINA_CONTEO con .range()
+  //     hasta que una página vuelva con menos de las pedidas — así
+  //     siempre junta TODAS las filas sin importar cuántas sean ni qué
+  //     tope tenga configurado el proyecto.
   async function cargarConteoGeneros() {
     try {
-      const { data, error } = await supabase.from("tracks").select("genero_id").eq("estado", "activo");
-      if (error || !data) return;
+      const { count, error: errorConteo } = await supabase
+        .from("tracks")
+        .select("*", { count: "exact", head: true })
+        .eq("estado", "activo");
+
+      const PAGINA_CONTEO = 1000;
       const conteo: Record<string, number> = {};
-      for (const fila of data as { genero_id: string | null }[]) {
-        if (fila.genero_id) conteo[fila.genero_id] = (conteo[fila.genero_id] ?? 0) + 1;
+      let totalFilas = 0;
+      let desde = 0;
+      for (;;) {
+        const { data, error } = await supabase
+          .from("tracks")
+          .select("genero_id")
+          .eq("estado", "activo")
+          .range(desde, desde + PAGINA_CONTEO - 1);
+        if (error || !data) break;
+        totalFilas += data.length;
+        for (const fila of data as { genero_id: string | null }[]) {
+          if (fila.genero_id) conteo[fila.genero_id] = (conteo[fila.genero_id] ?? 0) + 1;
+        }
+        if (data.length < PAGINA_CONTEO) break;
+        desde += PAGINA_CONTEO;
       }
       setConteoGeneros(conteo);
-      setTotalCatalogo(data.length);
+      // El conteo exacto es la fuente principal; si esa consulta puntual
+      // fallara por algo, el total acumulado al paginar (más lento, pero
+      // igual de certero) sirve de respaldo en vez de dejar el encabezado
+      // sin número.
+      setTotalCatalogo(!errorConteo && count != null ? count : totalFilas);
     } catch {
       // los badges de cantidad simplemente no se muestran si esto falla
     }
