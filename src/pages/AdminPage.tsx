@@ -51,6 +51,7 @@ import type {
 } from "../lib/types";
 import { ordenarGenerosAlfabetico, type Genero } from "../lib/types";
 import Portada from "../components/Portada";
+import ModalRecorteSilencio from "../components/ModalRecorteSilencio";
 
 // Top 50 ya no vive acá — ahora es su propia página (/top50), visible
 // para cualquier miembro y no solo para admins (ver Top50Page.tsx y
@@ -1097,6 +1098,11 @@ function CatalogoCompletoTab() {
   const [cargando, setCargando] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [filtroUsuario, setFiltroUsuario] = useState("");
+  // Track elegido para abrir ModalRecorteSilencio (ver botón "Recortar
+  // silencio" de cada fila, más abajo) — a pedido de Edgar: hay temas
+  // grabados con 1-2 minutos de silencio pegados al final.
+  const [trackParaRecortar, setTrackParaRecortar] = useState<{ id: string; titulo: string } | null>(null);
+  const [avisoRecorte, setAvisoRecorte] = useState<string | null>(null);
 
   useEffect(() => {
     (async () => {
@@ -1168,6 +1174,12 @@ function CatalogoCompletoTab() {
         )}
       </div>
 
+      {avisoRecorte && (
+        <p className="text-sm text-accent font-medium bg-card border border-border-soft rounded-xl px-4 py-3 m-0">
+          {avisoRecorte}
+        </p>
+      )}
+
       <div className="bg-card rounded-2xl border border-border-soft overflow-hidden">
         {tracksFiltrados.map((t) => (
           <div key={t.id} className="flex items-center gap-4 px-5 py-3 border-b border-border-soft last:border-b-0">
@@ -1186,9 +1198,28 @@ function CatalogoCompletoTab() {
             <div className="hidden sm:block text-xs text-muted w-24 shrink-0 text-right">
               {formatearFecha(t.fecha_subida)}
             </div>
+            <button
+              type="button"
+              onClick={() => {
+                setAvisoRecorte(null);
+                setTrackParaRecortar({ id: t.id, titulo: t.titulo });
+              }}
+              className="hidden sm:block shrink-0 text-xs font-semibold text-muted hover:text-ink px-2 py-1 rounded-lg appearance-none bg-transparent border border-border-soft cursor-pointer"
+            >
+              Recortar silencio
+            </button>
           </div>
         ))}
       </div>
+
+      {trackParaRecortar && (
+        <ModalRecorteSilencio
+          trackId={trackParaRecortar.id}
+          titulo={trackParaRecortar.titulo}
+          onCerrar={() => setTrackParaRecortar(null)}
+          onRecortado={() => setAvisoRecorte(`"${trackParaRecortar.titulo}" recortado — listo.`)}
+        />
+      )}
     </div>
   );
 }

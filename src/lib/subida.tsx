@@ -3,6 +3,7 @@ import { supabase } from "./supabase";
 import { ApiError, analizarDesdeChat, analizarTrack, confirmarSubida, type AnalisisTrack } from "./api";
 import { mensajeErrorAmigable, tituloDesdeNombreArchivo } from "./format";
 import { ordenarGenerosAlfabetico, type Genero } from "./types";
+import type { ValorRecorte } from "../components/EditorRecorteSilencio";
 
 export type FaseSubida = "formulario" | "analizando" | "revision" | "confirmando" | "listo";
 export type ModoSubida = "individual" | "masivo";
@@ -15,6 +16,12 @@ interface SubidaContextValue {
 
   archivo: File | null;
   setArchivo: (f: File | null) => void;
+  // Punto de recorte de silencio final elegido en EditorRecorteSilencio
+  // para `archivo` — ver SubirTrackPage. null = no recortar nada (lo de
+  // siempre). Vive acá (no como estado local de la página) por el mismo
+  // motivo que el resto de este contexto: sobrevive a la navegación.
+  recorte: ValorRecorte | null;
+  setRecorte: (v: ValorRecorte | null) => void;
   titulo: string;
   setTitulo: (v: string) => void;
   artistaOriginal: string;
@@ -65,7 +72,17 @@ export function SubidaProvider({ children }: { children: ReactNode }) {
   const [fase, setFase] = useState<FaseSubida>("formulario");
   const [generos, setGeneros] = useState<Genero[]>([]);
 
-  const [archivo, setArchivo] = useState<File | null>(null);
+  const [archivo, setArchivoBase] = useState<File | null>(null);
+  const [recorte, setRecorte] = useState<ValorRecorte | null>(null);
+  // Envuelve setArchivo para limpiar el recorte elegido cada vez que
+  // cambia el archivo — un corte pensado para un audio no tiene sentido
+  // para otro (EditorRecorteSilencio igual recalcula todo solo al
+  // recibir un `archivo` distinto, esto es solo para no quedarse con un
+  // valor viejo en el medio, mientras se genera la vista previa nueva).
+  function setArchivo(f: File | null) {
+    setArchivoBase(f);
+    setRecorte(null);
+  }
   const [titulo, setTitulo] = useState("");
   const [artistaOriginal, setArtistaOriginal] = useState("");
   const [remixer, setRemixer] = useState("");
@@ -108,6 +125,7 @@ export function SubidaProvider({ children }: { children: ReactNode }) {
 
   function reiniciarTodo() {
     setArchivo(null);
+    setRecorte(null);
     setTitulo("");
     setArtistaOriginal("");
     // Arranca vacío a propósito — ver el mismo motivo en cargaMasiva.tsx:
@@ -148,7 +166,7 @@ export function SubidaProvider({ children }: { children: ReactNode }) {
 
     setFase("analizando");
     try {
-      const resultado = await analizarTrack(archivo, titulo.trim(), remixer.trim());
+      const resultado = await analizarTrack(archivo, titulo.trim(), remixer.trim(), recorte?.finSeg ?? null);
       setAnalisis(resultado);
       if (resultado.bpm_detectado != null) {
         setBpmManual(
@@ -254,6 +272,8 @@ export function SubidaProvider({ children }: { children: ReactNode }) {
         generos,
         archivo,
         setArchivo,
+        recorte,
+        setRecorte,
         titulo,
         setTitulo,
         artistaOriginal,

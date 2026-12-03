@@ -149,11 +149,17 @@ export function analizarTrack(
   file: File,
   titulo: string,
   remixer: string,
+  // Punto de corte (segundos sobre el archivo original) elegido en
+  // EditorRecorteSilencio, para descartar silencio final ANTES de
+  // analizar — ver SubirTrackPage/subida.tsx. null/undefined = no
+  // recortar nada (lo de siempre).
+  recorteFinSeg?: number | null,
 ): Promise<AnalisisTrack> {
   const form = new FormData();
   form.append("file", file);
   form.append("titulo", titulo);
   form.append("remixer", remixer);
+  if (recorteFinSeg != null) form.append("recorte_fin_seg", String(recorteFinSeg));
   return apiFetchJson<AnalisisTrack>("/tracks/analyze", { method: "POST", body: form });
 }
 
@@ -349,6 +355,26 @@ export function listarPendientesVolumen() {
 
 export function nivelarVolumenTrack(trackId: string) {
   return apiFetchJson(`/tracks/${trackId}/nivelar-volumen`, { method: "POST" });
+}
+
+// ---- Admin: recortar el silencio final de un track YA en el catálogo
+// (ver EditorRecorteSilencio.tsx / components/ModalRecorteSilencio.tsx) —
+// a diferencia de los backfills de arriba, este no tiene una lista de
+// "pendientes": el admin elige el track a mano desde Catálogo completo,
+// mira la onda y ajusta el punto de corte antes de confirmar. ----
+
+export function recortarSilencioTrack(trackId: string, finSeg: number) {
+  // Solo se tipa lo que el modal de recorte necesita mostrar después de
+  // confirmar (la nueva duración) — el resto de la fila ya la tiene
+  // Catálogo completo por su cuenta.
+  return apiFetchJson<{ id: string; duracion_seg: number | null }>(
+    `/tracks/${trackId}/recortar-silencio`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ fin_seg: finSeg }),
+    },
+  );
 }
 
 // ---- Imágenes: portadas de track + herramientas DJ (R2, por eso pasan por la API) ----

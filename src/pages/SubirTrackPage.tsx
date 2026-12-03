@@ -6,6 +6,7 @@ import { useConfiguracionCatalogo } from "../lib/configCatalogo";
 import { useSubida } from "../lib/subida";
 import CargaMasiva from "../components/CargaMasiva";
 import AudioPreviewLocal from "../components/AudioPreviewLocal";
+import EditorRecorteSilencio from "../components/EditorRecorteSilencio";
 
 export default function SubirTrackPage() {
   const { perfil } = useAuth();
@@ -17,6 +18,7 @@ export default function SubirTrackPage() {
     generos,
     archivo,
     setArchivo,
+    setRecorte,
     titulo,
     setTitulo,
     artistaOriginal,
@@ -192,6 +194,9 @@ export default function SubirTrackPage() {
             </span>
           </label>
           {archivo && <AudioPreviewLocal archivo={archivo} />}
+          {archivo && fase === "formulario" && (
+            <EditorRecorteSilencio archivo={archivo} onCambiar={setRecorte} />
+          )}
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
