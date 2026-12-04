@@ -105,6 +105,56 @@ export type EstadoReproduccion = "cargando" | "sonando" | "pausado";
 const SILENCIO_DATA_URI =
   "data:audio/wav;base64,UklGRsYMAABXQVZFZm10IBAAAAABAAEAQB8AAIA+AAACABAATElTVBoAAABJTkZPSVNGVA4AAABMYXZmNjAuMTYuMTAwAGRhdGGADAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=";
 
+/**
+ * Fundido de entrada CORTO (unos 50ms) al arrancar cada tema — para el
+ * "Pick!!" que reportó Edgar en cada cambio de tema, en todo dispositivo,
+ * desde siempre. Ya se probaron dos cosas que NO alcanzaron (ver el
+ * historial de este archivo): mutear alrededor de ws.load() (un mute
+ * binario solo MUEVE el salto brusco de amplitud a otro instante — no lo
+ * elimina) y reparar un WAV de silencio de fondo que estaba truncado
+ * (tampoco era la causa). Lo que queda, y encaja con TODOS los datos de
+ * Edgar (pasa con cada tema, en parlante/auriculares/bluetooth/compu por
+ * igual, siempre): un salto instantáneo de amplitud — de "nada sonando"
+ * a sonando a full de un golpe — es, por sí solo, un click/pop audible
+ * en cualquier reproductor digital, pase lo que pase en el archivo. Si
+ * el primer instante del audio no arranca en silencio real (muy posible
+ * en ediciones de DJ que entran directo en el bombo, sin ningún lead-in),
+ * se escucha como golpe seco — y es exactamente igual en cualquier
+ * dispositivo/navegador porque es una propiedad de CÓMO arranca el
+ * audio, no de dónde se reproduce.
+ *
+ * wavesurfer/HTMLMediaElement no tienen una rampa de volumen con
+ * precisión de muestra (a diferencia de un GainNode de Web Audio, que acá
+ * no se usa — ver el comentario grande sobre el backend nativo más abajo,
+ * en el useEffect que crea wavesurfer), así que se simula a los tumbos
+ * con varios pasos de ws.setVolume() bien seguidos — alcanza: ningún paso
+ * es un salto grande de golpe, que es lo único que de verdad se escucha
+ * como "click".
+ *
+ * `token`/`tokenRef`: si llega una pausa o un tema distinto a mitad de la
+ * rampa, se corta sola (compara su propio token contra tokenRef.current
+ * en cada paso) — nunca sigue subiendo el volumen de un tema que ya no es
+ * el que suena.
+ */
+function iniciarFundidoEntrada(
+  ws: WaveSurfer,
+  tokenRef: { current: number },
+  token: number,
+  duracionMs = 50,
+  pasos = 10,
+) {
+  ws.setVolume(0);
+  const intervaloMs = duracionMs / pasos;
+  let pasoActual = 0;
+  const siguientePaso = () => {
+    if (tokenRef.current !== token) return;
+    pasoActual += 1;
+    ws.setVolume(Math.min(1, pasoActual / pasos));
+    if (pasoActual < pasos) setTimeout(siguientePaso, intervaloMs);
+  };
+  setTimeout(siguientePaso, intervaloMs);
+}
+
 interface ReproducirOpciones {
   /** Lista ordenada de la que forma parte este track (p.ej. el catálogo
    * filtrado tal cual se ve en pantalla en ese momento) — define qué
@@ -277,6 +327,14 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   // haya pedido ni el tema haya llegado a su fin natural (eso dispara
   // "finish", no "pause") — ver el porqué completo en el handler "pause".
   const pausaIntencionalRef = useRef(false);
+  // Token del fundido de entrada en curso (ver iniciarFundidoEntrada más
+  // arriba) — se incrementa cada vez que arranca un fundido nuevo (handler
+  // "ready" más abajo) o que hace falta cancelar el que estuviera en
+  // curso (handler "pause" más abajo, por si el usuario pausa a mitad de
+  // los ~50ms del fundido). El fundido en curso compara su propio token
+  // contra este ref en cada paso: si no coinciden más, deja de tocar el
+  // volumen solo.
+  const fundidoEntradaTokenRef = useRef(0);
   // Reintentos CONSECUTIVOS de pausa fantasma ya gastados para el tema
   // actual (ver el reintento automático en el handler "pause" más abajo)
   // — se resetea a 0 apenas un "play" de verdad llega a buen puerto (sea
@@ -568,13 +626,25 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
             /* algunos navegadores tiran si duration es 0/NaN — no pasa nada */
           }
         }
+        // Arranca en volumen 0 — ver iniciarFundidoEntrada (arriba de
+        // todo del archivo) sobre el "Pick!!" que reportó Edgar en cada
+        // cambio de tema: nunca hay un instante en el que el audio pase
+        // de "nada sonando" a sonando a full de un solo golpe.
+        ws?.setVolume(0);
         // Por si el navegador igual lo bloquea en algún caso raro (pestaña
         // en segundo plano, modo ahorro de datos, etc.) — así no se queda
         // colgado en "cargando" para siempre sin avisar nada.
-        ws?.play().catch(() => {
-          setError("El navegador bloqueó la reproducción automática — tocá play para seguir.");
-          setEstado("pausado");
-        });
+        ws?.play()
+          .then(() => {
+            if (!ws) return;
+            fundidoEntradaTokenRef.current += 1;
+            iniciarFundidoEntrada(ws, fundidoEntradaTokenRef, fundidoEntradaTokenRef.current);
+          })
+          .catch(() => {
+            ws?.setVolume(1);
+            setError("El navegador bloqueó la reproducción automática — tocá play para seguir.");
+            setEstado("pausado");
+          });
       });
       ws.on("play", () => {
         // Limpia cualquier error de un intento anterior (p.ej. "el
@@ -647,6 +717,13 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
         // siguiente — por eso se guarda en una const del closure.
         const fuePausaIntencional = pausaIntencionalRef.current;
         pausaIntencionalRef.current = false;
+        // Si esta pausa interrumpió los ~50ms del fundido de entrada (ver
+        // iniciarFundidoEntrada), cancelarlo (cambiando el token, nunca
+        // sigue subiendo el volumen solo) y dejar el volumen en su valor
+        // final — así una reanudación posterior (reanudarConCebado) no
+        // hereda un volumen a mitad de camino.
+        fundidoEntradaTokenRef.current += 1;
+        ws?.setVolume(1);
         //
         // NOTA sobre el bug de "ícono de pausa pegado" en la notificación
         // de pantalla bloqueada (reportado por Edgar, POCO M6 Pro /
@@ -769,6 +846,12 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
         // (!trackActual) return null"), incluido el <p> de este mismo
         // error, así que nunca se llegaba a VER ningún aviso. Dejando el
         // track puesto (en pausa), el mensaje queda visible de verdad.
+        //
+        // Red de seguridad: si el volumen había quedado en 0 (ver
+        // iniciarFundidoEntrada) porque este tema nunca llegó a "ready",
+        // no debe quedar mudo para siempre.
+        fundidoEntradaTokenRef.current += 1;
+        ws?.setVolume(1);
         console.error("wavesurfer error:", err);
         setError("No se pudo reproducir (probablemente falta CORS en el bucket de R2).");
         setEstado("pausado");
