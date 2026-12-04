@@ -10,6 +10,24 @@ import {
 import WaveSurfer from "wavesurfer.js";
 import { supabase } from "./supabase";
 
+// Clave de localStorage para recordar la preferencia de "reproducción
+// continua" (ver modoContinuo más abajo) de un navegador al otro — mismo
+// patrón que clubpack-tema en lib/theme.tsx. A pedido de Edgar la
+// reproducción continua arranca ACTIVADA por defecto para quien nunca la
+// tocó; quien la apaga explícitamente mantiene esa elección.
+const CLAVE_MODO_CONTINUO = "clubpack-modo-continuo";
+
+function modoContinuoInicial(): boolean {
+  try {
+    const guardado = localStorage.getItem(CLAVE_MODO_CONTINUO);
+    if (guardado === "1") return true;
+    if (guardado === "0") return false;
+  } catch {
+    /* localStorage puede no estar disponible — se sigue con el default */
+  }
+  return true;
+}
+
 /**
  * Datos livianos de un track para la cola de reproducción continua —
  * sin URL: la URL firmada de cada uno se pide recién cuando le toca el
@@ -147,7 +165,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   const [trackActual, setTrackActual] = useState<TrackReproduccion | null>(null);
   const [estado, setEstado] = useState<EstadoReproduccion>("pausado");
   const [error, setError] = useState<string | null>(null);
-  const [modoContinuo, setModoContinuo] = useState(false);
+  const [modoContinuo, setModoContinuo] = useState(modoContinuoInicial);
   const wsRef = useRef<WaveSurfer | null>(null);
   const contenedorElRef = useRef<HTMLDivElement | null>(null);
   // Cola + resolver de URL: colaRef es la fuente de verdad que usan
@@ -803,7 +821,15 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const toggleModoContinuo = useCallback(() => {
-    setModoContinuo((v) => !v);
+    setModoContinuo((v) => {
+      const nuevo = !v;
+      try {
+        localStorage.setItem(CLAVE_MODO_CONTINUO, nuevo ? "1" : "0");
+      } catch {
+        /* no pasa nada si no se puede guardar la preferencia */
+      }
+      return nuevo;
+    });
   }, []);
 
   // Suma al final, sin duplicar lo que ya estuviera más adelante en la
