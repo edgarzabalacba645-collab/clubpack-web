@@ -9,6 +9,8 @@ import { useGuardarPlaylist, ModalGuardarPlaylist } from "../lib/guardarPlaylist
 import BotonTema from "./BotonTema";
 import CampanaNovedades from "./CampanaNovedades";
 import MenuContextualTrack from "./MenuContextualTrack";
+import Portada from "./Portada";
+import ReproductorExpandido from "./ReproductorExpandido";
 
 /** Lo que AppShell le pasa a sus páginas hijas via useOutletContext. */
 export interface AppShellContext {
@@ -178,7 +180,7 @@ function IconSalir() {
   );
 }
 
-function IconPlayMini() {
+export function IconPlayMini() {
   return (
     <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
       <path d="M6 4 L20 12 L6 20 Z" />
@@ -186,7 +188,7 @@ function IconPlayMini() {
   );
 }
 
-function IconPauseMini() {
+export function IconPauseMini() {
   return (
     <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
       <rect x="5" y="4" width="5" height="16" />
@@ -198,7 +200,7 @@ function IconPauseMini() {
 /* ⏮ / ⏭ — mismo gesto que los botones de "anterior"/"siguiente" de la
    pantalla de bloqueo y los auriculares (ver avanzarSiguiente/
    retrocederAnterior en lib/player.tsx), ahora también en la barra. */
-function IconSiguienteMini() {
+export function IconSiguienteMini() {
   return (
     <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
       <path d="M6 4 L16 12 L6 20 Z" />
@@ -207,7 +209,7 @@ function IconSiguienteMini() {
   );
 }
 
-function IconAnteriorMini() {
+export function IconAnteriorMini() {
   return (
     <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
       <rect x="4.7" y="4" width="2.3" height="16" />
@@ -219,7 +221,7 @@ function IconAnteriorMini() {
 /* Mismo ícono de "Bajar" que usa la columna Acciones del catálogo (ver
    CatalogoPage) — se repite acá así el botón de descarga de la barra del
    reproductor es visualmente el mismo gesto. */
-function IconDescargar() {
+export function IconDescargar() {
   return (
     <svg width="15" height="15" viewBox="0 0 24 24" fill="none" aria-hidden="true">
       <path d="M12 4v11.5" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
@@ -238,7 +240,7 @@ function IconDescargar() {
 /* Ícono de reproducción continua (dos flechas en loop) — el botón que lo
    usa cambia de color cuando está activo, no hace falta que el ícono en
    sí tenga dos variantes. */
-function IconRepetir() {
+export function IconRepetir() {
   return (
     <svg width="15" height="15" viewBox="0 0 24 24" fill="none" aria-hidden="true">
       <path
@@ -317,6 +319,11 @@ function BarraReproductor() {
   const [descargando, setDescargando] = useState(false);
   const [errorDescarga, setErrorDescarga] = useState<string | null>(null);
   const [colaAbierta, setColaAbierta] = useState(false);
+  // Vista "ahora suena" a pantalla completa (ver ReproductorExpandido) — a
+  // pedido de Edgar, el mismo gesto que Spotify: tocar la barra despliega
+  // la carátula grande. Esta barra sigue montada igual debajo (nunca se
+  // desmonta, es la dueña del <div> de wavesurfer) mientras esté expandida.
+  const [expandido, setExpandido] = useState(false);
   const guardarPlaylist = useGuardarPlaylist();
 
   // Lo que "sigue" en la cola es todo lo que viene DESPUÉS del tema
@@ -358,11 +365,26 @@ function BarraReproductor() {
           anchas — "hidden sm:block" — así que en el celular la barra
           era solo íconos sin forma de saber qué tema era). Ahora es una
           sola línea arriba de los controles, en cualquier tamaño de
-          pantalla. */}
-      <div className="min-w-0 px-0.5">
-        <div className="text-sm font-semibold truncate leading-tight">{trackActual.titulo}</div>
-        {subtitulo && <div className="text-xs text-muted truncate leading-tight">{subtitulo}</div>}
-      </div>
+          pantalla.
+          También a pedido de Edgar: tocar esta fila (carátula + título,
+          mismo gesto que Spotify) despliega la vista a pantalla completa
+          — ver ReproductorExpandido, montado más abajo. */}
+      <button
+        type="button"
+        onClick={() => setExpandido(true)}
+        aria-label="Expandir reproductor"
+        className="flex items-center gap-2.5 min-w-0 px-0.5 appearance-none bg-transparent border-none text-left cursor-pointer"
+      >
+        <Portada
+          path={trackActual.portada_url}
+          alt={trackActual.titulo}
+          className="shrink-0 w-9 h-9 rounded-lg object-cover"
+        />
+        <div className="min-w-0">
+          <div className="text-sm font-semibold truncate leading-tight">{trackActual.titulo}</div>
+          {subtitulo && <div className="text-xs text-muted truncate leading-tight">{subtitulo}</div>}
+        </div>
+      </button>
 
       <div className="flex items-center gap-3 sm:gap-4 overflow-hidden">
         <button
@@ -557,6 +579,7 @@ function BarraReproductor() {
         <p className="text-xs text-accent m-0 break-words">{errorDescarga ?? error}</p>
       )}
 
+      {expandido && <ReproductorExpandido onCerrar={() => setExpandido(false)} />}
     </div>
   );
 }

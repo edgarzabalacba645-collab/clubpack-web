@@ -559,6 +559,7 @@ export default function CatalogoPage() {
           artista_original: track.artista_original,
           remixer: track.remixer,
           duracion_seg: duracion_seg ?? track.duracion_seg,
+          portada_url: track.portada_url,
           url,
           peaks,
         },
@@ -580,6 +581,7 @@ export default function CatalogoPage() {
             artista_original: t.artista_original,
             remixer: t.remixer,
             duracion_seg: t.duracion_seg,
+            portada_url: t.portada_url,
           })),
           resolverUrl: async (id) => {
             const r = await obtenerUrlReproduccion(id);

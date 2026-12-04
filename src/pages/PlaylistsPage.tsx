@@ -39,6 +39,7 @@ interface TrackDePlaylist {
   remixer: string | null;
   bpm: number | null;
   duracion_seg: number | null;
+  portada_url: string | null;
 }
 
 export default function PlaylistsPage() {
@@ -201,7 +202,7 @@ export default function PlaylistsPage() {
       if (lista.length > 0) {
         const { data: itemsData, error: errItems } = await supabase
           .from("playlist_tracks")
-          .select("playlist_id, orden, tracks(id, titulo, artista_original, remixer, bpm, duracion_seg)")
+          .select("playlist_id, orden, tracks(id, titulo, artista_original, remixer, bpm, duracion_seg, portada_url)")
           .in(
             "playlist_id",
             lista.map((p) => p.id),
@@ -252,6 +253,7 @@ export default function PlaylistsPage() {
           artista_original: primero.artista_original,
           remixer: primero.remixer,
           duracion_seg: duracion_seg ?? primero.duracion_seg,
+          portada_url: primero.portada_url,
           url,
           peaks,
         },
@@ -262,6 +264,7 @@ export default function PlaylistsPage() {
             artista_original: t.artista_original,
             remixer: t.remixer,
             duracion_seg: t.duracion_seg,
+            portada_url: t.portada_url,
           })),
           resolverUrl: async (id) => {
             const r = await obtenerUrlReproduccion(id);

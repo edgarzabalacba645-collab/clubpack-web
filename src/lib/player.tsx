@@ -39,6 +39,9 @@ export interface TrackCola {
   artista_original: string | null;
   remixer: string | null;
   duracion_seg: number | null;
+  /** Key en R2 (ver components/Portada.tsx) — null si el track no tiene
+   * carátula propia, en cuyo caso Portada ya muestra la genérica. */
+  portada_url: string | null;
 }
 
 /** Lo que hace falta para reproducir un track puntual: la URL firmada
@@ -142,6 +145,21 @@ interface PlayerContextValue {
   /** Saca un tema puntual de lo que sigue en la cola (no se puede sacar
    * el que está sonando ahora mismo). */
   quitarDeCola: (id: string) => void;
+  /** Duración real del tema actual (ver el estado del mismo nombre) — para
+   * la barra de progreso de ReproductorExpandido. null hasta que wavesurfer
+   * la reporta (evento "ready"). */
+  duracionRealSeg: number | null;
+  /** Suscribe un callback a la posición de reproducción en vivo (en
+   * segundos, varias veces por segundo mientras suena un tema) — devuelve
+   * la función para desuscribirse. A propósito NO es parte reactiva del
+   * contexto (ver progresoListenersRef en el Provider): solo se entera
+   * quien llama a esto explícitamente. */
+  suscribirseProgreso: (cb: (seg: number) => void) => () => void;
+  /** Posición actual, leída una sola vez (no reactiva) — valor inicial
+   * correcto antes del primer "timeupdate" tras suscribirse. */
+  obtenerProgresoActual: () => number;
+  /** Salta la reproducción a un segundo puntual del tema actual. */
+  buscarPosicion: (seg: number) => void;
 }
 
 const PlayerContext = createContext<PlayerContextValue | null>(null);
@@ -166,8 +184,23 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   const [estado, setEstado] = useState<EstadoReproduccion>("pausado");
   const [error, setError] = useState<string | null>(null);
   const [modoContinuo, setModoContinuo] = useState(modoContinuoInicial);
+  // Duración real del tema actual, tal como la reporta wavesurfer al
+  // quedar lista (evento "ready" más abajo) — se usa como respaldo de
+  // trackActual.duracion_seg (que en teoría debería coincidir, pero esto
+  // es la fuente real) para la barra de progreso de la vista expandida
+  // (ver ReproductorExpandido). null mientras no hay nada listo todavía.
+  const [duracionRealSeg, setDuracionRealSeg] = useState<number | null>(null);
   const wsRef = useRef<WaveSurfer | null>(null);
   const contenedorElRef = useRef<HTMLDivElement | null>(null);
+  // Suscriptores a la posición de reproducción en curso (ver
+  // suscribirseProgreso más abajo) — a propósito NO es un useState: la
+  // posición cambia varias veces por segundo mientras suena un tema, y
+  // ponerla en el contexto obligaría a re-renderizar TODO lo que use
+  // usePlayer() (la barra, cualquier página montada, etc.) a ese ritmo.
+  // Con un Set de callbacks sueltos, solo se entera quien de verdad
+  // necesita la posición en vivo (la vista expandida, mientras está
+  // montada) y nadie más vuelve a renderizar por esto.
+  const progresoListenersRef = useRef<Set<(seg: number) => void>>(new Set());
   // Cola + resolver de URL: colaRef es la fuente de verdad que usan
   // avanzarSiguiente/retrocederAnterior/la precarga (nunca debería disparar
   // un re-render por sí solo, solo importa en el momento de avanzar).
@@ -438,6 +471,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     if (!trackActual || !contenedorElRef.current) return;
     setEstado("cargando");
     setError(null);
+    setDuracionRealSeg(null);
     // Tema nuevo (o el mismo recargado): su escucha todavía no se anotó.
     reproduccionRegistradaRef.current = false;
 
@@ -487,6 +521,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       wsRef.current = ws;
 
       ws.on("ready", (duracion) => {
+        setDuracionRealSeg(duracion);
         // setPositionState: lo que le falta a la sesión para que el
         // sistema (pantalla de bloqueo, auriculares, etc.) la trate como
         // una reproducción "completa" de verdad, con posición y duración
@@ -559,6 +594,10 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
             /* ídem arriba */
           }
         }
+        // Avisa a quien se haya suscrito (ver suscribirseProgreso) sin
+        // pasar por React — ver el comentario grande en
+        // progresoListenersRef sobre por qué.
+        progresoListenersRef.current.forEach((fn) => fn(posicion));
       });
       ws.on("pause", () => {
         // ¿Esta pausa la pedimos nosotros (ver pausaIntencionalRef, seteado
@@ -870,7 +909,20 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   // sola al acabar ese tema, en vez de seguir con lo que venía después.
   const vaciarCola = useCallback(() => {
     const actual = trackActualRef.current;
-    setCola(actual ? [{ id: actual.id, titulo: actual.titulo, artista_original: actual.artista_original, remixer: actual.remixer, duracion_seg: actual.duracion_seg }] : []);
+    setCola(
+      actual
+        ? [
+            {
+              id: actual.id,
+              titulo: actual.titulo,
+              artista_original: actual.artista_original,
+              remixer: actual.remixer,
+              duracion_seg: actual.duracion_seg,
+              portada_url: actual.portada_url,
+            },
+          ]
+        : [],
+    );
   }, [setCola]);
 
   // No se puede sacar el tema que está sonando ahora mismo (no tendría
@@ -882,6 +934,29 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     },
     [setCola],
   );
+
+  // Ver el comentario grande en progresoListenersRef (arriba): esto es la
+  // puerta de entrada/salida de ese Set, para quien necesite la posición
+  // de reproducción en vivo (hoy, solo ReproductorExpandido mientras está
+  // montado) sin que el resto de la app pague ese costo de renderizado.
+  const suscribirseProgreso = useCallback((cb: (seg: number) => void) => {
+    progresoListenersRef.current.add(cb);
+    return () => {
+      progresoListenersRef.current.delete(cb);
+    };
+  }, []);
+
+  // Posición actual, pedida una sola vez (no reactiva) — para que quien se
+  // suscribe (ver arriba) tenga un valor inicial correcto en el primer
+  // render, en vez de esperar al próximo "timeupdate" (hasta ~250ms de
+  // salto visible en la barra de progreso al abrir la vista expandida).
+  const obtenerProgresoActual = useCallback(() => wsRef.current?.getCurrentTime() ?? 0, []);
+
+  // Saltar a un segundo puntual — lo usa la barra de progreso arrastrable
+  // de la vista expandida (ver ReproductorExpandido).
+  const buscarPosicion = useCallback((seg: number) => {
+    wsRef.current?.setTime(seg);
+  }, []);
 
   return (
     <PlayerContext.Provider
@@ -902,6 +977,10 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
         mezclarCola,
         vaciarCola,
         quitarDeCola,
+        duracionRealSeg,
+        suscribirseProgreso,
+        obtenerProgresoActual,
+        buscarPosicion,
       }}
     >
       {children}
