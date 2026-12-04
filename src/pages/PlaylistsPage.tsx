@@ -12,6 +12,7 @@ import {
   playlistGuardadaOffline,
   quitarOfflinePlaylist,
 } from "../lib/offline";
+import CaratulaPlaylist from "../components/CaratulaPlaylist";
 
 /** Fisher-Yates — alcanza y sobra para elegir N temas al azar de la lista que matchea los filtros. */
 function mezclar<T>(arr: T[]): T[] {
@@ -57,6 +58,11 @@ export default function PlaylistsPage() {
   const [reproduciendoId, setReproduciendoId] = useState<string | null>(null);
   const [confirmandoBorrarId, setConfirmandoBorrarId] = useState<string | null>(null);
   const [borrandoId, setBorrandoId] = useState<string | null>(null);
+
+  // Qué playlist está desplegada ahora mismo (menú compacto, estilo
+  // Spotify: se ve la lista de nombres y al entrar en uno se despliega su
+  // contenido completo — ver el render más abajo). Solo una a la vez.
+  const [expandidaId, setExpandidaId] = useState<string | null>(null);
 
   // Qué playlists están guardadas offline (cifrado, para escuchar sin
   // conexión — ver lib/offline.ts): todos sus temas con el origen
@@ -442,120 +448,161 @@ export default function PlaylistsPage() {
         </div>
       )}
 
-      <div className="flex flex-col gap-4">
+      <div className="flex flex-col gap-2.5">
         {playlists.map((p) => {
           const tracks = tracksPorPlaylist[p.id] ?? [];
           const esDueno = p.creado_por === session?.user.id || perfil?.rol === "admin";
+          const abierta = expandidaId === p.id;
           return (
-            <div key={p.id} className="bg-card rounded-2xl border border-border-soft p-5 flex flex-col gap-3">
-              <div className="flex items-start justify-between gap-4">
-                <div>
-                  <h2 className="font-display font-bold text-lg m-0">{p.nombre}</h2>
-                  <p className="text-xs text-muted mt-1 m-0">
-                    creada por {p.perfiles?.nombre_dj ?? "—"} · {formatearFecha(p.fecha_creacion)} ·{" "}
+            <div
+              key={p.id}
+              className="bg-card rounded-2xl border border-border-soft overflow-hidden"
+            >
+              {/* Fila compacta: carátula collage + nombre + metadata — al
+                  tocarla se despliega/cierra el contenido completo, como
+                  la lista de playlists de Spotify. Los controles (Reproducir,
+                  Descargar, etc.) solo aparecen al desplegarla: con todos
+                  ahí afuera la metadata (cantidad de tracks) no entraba en
+                  una pantalla de celular. */}
+              <button
+                type="button"
+                onClick={() =>
+                  setExpandidaId((actual) => {
+                    if (actual === p.id) return null;
+                    setConfirmandoBorrarId(null);
+                    return p.id;
+                  })
+                }
+                aria-expanded={abierta}
+                className="w-full flex items-center gap-3 p-3 text-left appearance-none bg-transparent border-none cursor-pointer"
+              >
+                <CaratulaPlaylist tracks={tracks} nombre={p.nombre} className="w-14 h-14 rounded-lg" />
+                <div className="min-w-0 flex-1">
+                  <h2 className="font-display font-bold text-base m-0 truncate">{p.nombre}</h2>
+                  <p className="text-xs text-muted mt-0.5 m-0 truncate">
+                    {p.perfiles?.nombre_dj ?? "—"} · {formatearFecha(p.fecha_creacion)} ·{" "}
                     {tracks.length} track{tracks.length === 1 ? "" : "s"}
                   </p>
                 </div>
-              </div>
+                <svg
+                  width="16"
+                  height="16"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  className={`shrink-0 text-muted transition-transform ${abierta ? "rotate-180" : ""}`}
+                >
+                  <path d="M6 9l6 6 6-6" />
+                </svg>
+              </button>
 
-              {tracks.length > 0 && (
-                <ul className="flex flex-col gap-1 m-0 pl-0 list-none text-sm">
-                  {tracks.map((t) => (
-                    <li key={t.id} className="flex items-center justify-between gap-3 text-body">
-                      <div className="min-w-0 flex-1">
-                        <div className="truncate">{t.titulo}</div>
-                        {(t.remixer || t.artista_original) && (
-                          <div className="text-xs text-muted truncate">
-                            {t.remixer ? `Remix: ${t.remixer}` : ""}
-                            {t.remixer && t.artista_original ? " · " : ""}
-                            {t.artista_original ? `Original: ${t.artista_original}` : ""}
+              {abierta && (
+                <div className="px-4 pb-4 pt-0.5 flex flex-col gap-3 border-t border-border-soft">
+                  {tracks.length > 0 ? (
+                    <ul className="flex flex-col gap-1 m-0 pl-0 list-none text-sm pt-3">
+                      {tracks.map((t) => (
+                        <li key={t.id} className="flex items-center justify-between gap-3 text-body">
+                          <div className="min-w-0 flex-1">
+                            <div className="truncate">{t.titulo}</div>
+                            {(t.remixer || t.artista_original) && (
+                              <div className="text-xs text-muted truncate">
+                                {t.remixer ? `Remix: ${t.remixer}` : ""}
+                                {t.remixer && t.artista_original ? " · " : ""}
+                                {t.artista_original ? `Original: ${t.artista_original}` : ""}
+                              </div>
+                            )}
                           </div>
-                        )}
+                          <span className="text-xs text-muted shrink-0">{formatearBpm(t.bpm)} bpm</span>
+                        </li>
+                      ))}
+                    </ul>
+                  ) : (
+                    <p className="text-xs text-muted m-0 pt-3">Esta playlist todavía no tiene temas.</p>
+                  )}
+
+                  <div className="flex items-center gap-3 pt-1 flex-wrap">
+                    <button
+                      type="button"
+                      onClick={() => reproducirPlaylist(p)}
+                      disabled={reproduciendoId === p.id || tracks.length === 0}
+                      className="text-sm font-semibold bg-accent text-white px-4 py-2 rounded-full appearance-none border-none cursor-pointer disabled:opacity-50"
+                    >
+                      {reproduciendoId === p.id ? "Cargando…" : "Reproducir"}
+                    </button>
+                    {/* Licencia Simple no descarga (sql/019_tipo_licencia.sql)
+                        — puede reproducir la playlist igual, solo se le
+                        esconde este botón. */}
+                    {esLicenciaDj(perfil) && (
+                      <button
+                        type="button"
+                        onClick={() => handleDescargarZip(p)}
+                        disabled={descargandoId === p.id || tracks.length === 0}
+                        className="text-sm font-semibold bg-ink text-cream px-4 py-2 rounded-full appearance-none border-none cursor-pointer disabled:opacity-50"
+                      >
+                        {descargandoId === p.id
+                          ? progresoZip
+                            ? `Preparando… ${progresoZip.hechos}/${progresoZip.total}`
+                            : "Preparando…"
+                          : "Descargar playlist completa"}
+                      </button>
+                    )}
+
+                    {/* Escuchar sin conexión (cifrado) — a diferencia del
+                        botón de arriba, esto es para CUALQUIER licencia. */}
+                    <button
+                      type="button"
+                      onClick={() => void toggleOfflinePlaylist(p)}
+                      disabled={guardandoOfflineId === p.id || tracks.length === 0}
+                      className={`text-sm font-semibold px-4 py-2 rounded-full appearance-none border cursor-pointer disabled:opacity-50 ${
+                        offlinePorPlaylist[p.id]
+                          ? "border-accent-lime bg-accent-lime/15 text-ink"
+                          : "border-border bg-transparent text-body hover:border-ink"
+                      }`}
+                    >
+                      {guardandoOfflineId === p.id
+                        ? "Guardando…"
+                        : offlinePorPlaylist[p.id]
+                          ? "✓ Guardada sin conexión"
+                          : "Guardar sin conexión"}
+                    </button>
+
+                    {esDueno && confirmandoBorrarId !== p.id && (
+                      <button
+                        type="button"
+                        onClick={() => setConfirmandoBorrarId(p.id)}
+                        className="text-sm font-semibold text-muted hover:text-accent appearance-none bg-transparent border-none cursor-pointer"
+                      >
+                        Borrar
+                      </button>
+                    )}
+
+                    {esDueno && confirmandoBorrarId === p.id && (
+                      <div className="flex items-center gap-2">
+                        <span className="text-sm text-muted">¿Borrar esta playlist?</span>
+                        <button
+                          type="button"
+                          onClick={() => handleBorrar(p)}
+                          disabled={borrandoId === p.id}
+                          className="text-sm font-semibold text-accent appearance-none bg-transparent border-none cursor-pointer disabled:opacity-50"
+                        >
+                          {borrandoId === p.id ? "Borrando…" : "Confirmar"}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setConfirmandoBorrarId(null)}
+                          disabled={borrandoId === p.id}
+                          className="text-sm text-muted hover:text-ink appearance-none bg-transparent border-none cursor-pointer"
+                        >
+                          Cancelar
+                        </button>
                       </div>
-                      <span className="text-xs text-muted shrink-0">{formatearBpm(t.bpm)} bpm</span>
-                    </li>
-                  ))}
-                </ul>
-              )}
-
-              <div className="flex items-center gap-3 pt-1 flex-wrap">
-                <button
-                  type="button"
-                  onClick={() => reproducirPlaylist(p)}
-                  disabled={reproduciendoId === p.id || tracks.length === 0}
-                  className="text-sm font-semibold bg-accent text-white px-4 py-2 rounded-full appearance-none border-none cursor-pointer disabled:opacity-50"
-                >
-                  {reproduciendoId === p.id ? "Cargando…" : "Reproducir"}
-                </button>
-                {/* Licencia Simple no descarga (sql/019_tipo_licencia.sql)
-                    — puede reproducir la playlist igual, solo se le
-                    esconde este botón. */}
-                {esLicenciaDj(perfil) && (
-                  <button
-                    type="button"
-                    onClick={() => handleDescargarZip(p)}
-                    disabled={descargandoId === p.id || tracks.length === 0}
-                    className="text-sm font-semibold bg-ink text-cream px-4 py-2 rounded-full appearance-none border-none cursor-pointer disabled:opacity-50"
-                  >
-                    {descargandoId === p.id
-                      ? progresoZip
-                        ? `Preparando… ${progresoZip.hechos}/${progresoZip.total}`
-                        : "Preparando…"
-                      : "Descargar playlist completa"}
-                  </button>
-                )}
-
-                {/* Escuchar sin conexión (cifrado) — a diferencia del
-                    botón de arriba, esto es para CUALQUIER licencia. */}
-                <button
-                  type="button"
-                  onClick={() => void toggleOfflinePlaylist(p)}
-                  disabled={guardandoOfflineId === p.id || tracks.length === 0}
-                  className={`text-sm font-semibold px-4 py-2 rounded-full appearance-none border cursor-pointer disabled:opacity-50 ${
-                    offlinePorPlaylist[p.id]
-                      ? "border-accent-lime bg-accent-lime/15 text-ink"
-                      : "border-border bg-transparent text-body hover:border-ink"
-                  }`}
-                >
-                  {guardandoOfflineId === p.id
-                    ? "Guardando…"
-                    : offlinePorPlaylist[p.id]
-                      ? "✓ Guardada sin conexión"
-                      : "Guardar sin conexión"}
-                </button>
-
-                {esDueno && confirmandoBorrarId !== p.id && (
-                  <button
-                    type="button"
-                    onClick={() => setConfirmandoBorrarId(p.id)}
-                    className="text-sm font-semibold text-muted hover:text-accent appearance-none bg-transparent border-none cursor-pointer"
-                  >
-                    Borrar
-                  </button>
-                )}
-
-                {esDueno && confirmandoBorrarId === p.id && (
-                  <div className="flex items-center gap-2">
-                    <span className="text-sm text-muted">¿Borrar esta playlist?</span>
-                    <button
-                      type="button"
-                      onClick={() => handleBorrar(p)}
-                      disabled={borrandoId === p.id}
-                      className="text-sm font-semibold text-accent appearance-none bg-transparent border-none cursor-pointer disabled:opacity-50"
-                    >
-                      {borrandoId === p.id ? "Borrando…" : "Confirmar"}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setConfirmandoBorrarId(null)}
-                      disabled={borrandoId === p.id}
-                      className="text-sm text-muted hover:text-ink appearance-none bg-transparent border-none cursor-pointer"
-                    >
-                      Cancelar
-                    </button>
+                    )}
                   </div>
-                )}
-              </div>
+                </div>
+              )}
             </div>
           );
         })}
