@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { supabase } from "../lib/supabase";
 import { descargarVariosComoZip, descargarPlaylistZip, ApiError } from "../lib/api";
-import { formatearBpm, formatearFecha, mensajeErrorAmigable } from "../lib/format";
+import { formatearFecha, mensajeErrorAmigable } from "../lib/format";
 import { ordenarGenerosAlfabetico, type Genero } from "../lib/types";
 import { useAuth, tieneAccesoActivo, esLicenciaDj, MENSAJE_SIN_ACCESO_ACTIVO } from "../lib/auth";
 import { usePlayer } from "../lib/player";
@@ -12,7 +12,11 @@ import {
   playlistGuardadaOffline,
   quitarOfflinePlaylist,
 } from "../lib/offline";
+import { SELECT_TRACK_RESUMEN, type TrackResumen } from "../lib/tracks";
+import { useAccionesLista } from "../lib/escucha";
 import CaratulaPlaylist from "../components/CaratulaPlaylist";
+import ListaTracks from "../components/ListaTracks";
+import AvisoSuscripcionModal from "../components/AvisoSuscripcionModal";
 
 /** Fisher-Yates — alcanza y sobra para elegir N temas al azar de la lista que matchea los filtros. */
 function mezclar<T>(arr: T[]): T[] {
@@ -33,22 +37,12 @@ interface PlaylistFila {
   perfiles: { nombre_dj: string | null } | null;
 }
 
-interface TrackDePlaylist {
-  id: string;
-  titulo: string;
-  artista_original: string | null;
-  remixer: string | null;
-  bpm: number | null;
-  duracion_seg: number | null;
-  portada_url: string | null;
-}
-
 export default function PlaylistsPage() {
   const { session, perfil } = useAuth();
   const player = usePlayer();
 
   const [playlists, setPlaylists] = useState<PlaylistFila[]>([]);
-  const [tracksPorPlaylist, setTracksPorPlaylist] = useState<Record<string, TrackDePlaylist[]>>({});
+  const [tracksPorPlaylist, setTracksPorPlaylist] = useState<Record<string, TrackResumen[]>>({});
   const [cargando, setCargando] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [aviso, setAviso] = useState<string | null>(null);
@@ -63,6 +57,16 @@ export default function PlaylistsPage() {
   // Spotify: se ve la lista de nombres y al entrar en uno se despliega su
   // contenido completo — ver el render más abajo). Solo una a la vez.
   const [expandidaId, setExpandidaId] = useState<string | null>(null);
+
+  // Acciones (reproducir, corazón, bajar, sin conexión) para los temas de
+  // la playlist desplegada — mismo mecanismo que Favoritos/Novedades/
+  // Descargas (ver lib/escucha.ts), así cada tema de la playlist tiene su
+  // propio reproductor, no solo el botón "Reproducir" de la playlist
+  // entera. La "cola" para reproducción continua es la de ESA playlist
+  // nada más (como acá solo una puede estar desplegada a la vez, alcanza
+  // con un solo useAccionesLista a nivel de página).
+  const tracksDeLaExpandida = expandidaId ? (tracksPorPlaylist[expandidaId] ?? []) : [];
+  const { acciones: accionesTracks, escucha } = useAccionesLista(tracksDeLaExpandida);
 
   // Qué playlists están guardadas offline (cifrado, para escuchar sin
   // conexión — ver lib/offline.ts): todos sus temas con el origen
@@ -208,7 +212,7 @@ export default function PlaylistsPage() {
       if (lista.length > 0) {
         const { data: itemsData, error: errItems } = await supabase
           .from("playlist_tracks")
-          .select("playlist_id, orden, tracks(id, titulo, artista_original, remixer, bpm, duracion_seg, portada_url)")
+          .select(`playlist_id, orden, tracks(${SELECT_TRACK_RESUMEN})`)
           .in(
             "playlist_id",
             lista.map((p) => p.id),
@@ -216,10 +220,10 @@ export default function PlaylistsPage() {
           .order("orden");
         if (errItems) throw errItems;
 
-        const agrupado: Record<string, TrackDePlaylist[]> = {};
+        const agrupado: Record<string, TrackResumen[]> = {};
         for (const fila of (itemsData ?? []) as unknown as {
           playlist_id: string;
-          tracks: TrackDePlaylist | null;
+          tracks: TrackResumen | null;
         }[]) {
           if (!fila.tracks) continue;
           (agrupado[fila.playlist_id] ??= []).push(fila.tracks);
@@ -437,11 +441,14 @@ export default function PlaylistsPage() {
       {aviso && (
         <p className="text-sm bg-card border border-border-soft rounded-xl px-4 py-3 m-0">{aviso}</p>
       )}
+      {escucha.avisoAccion && (
+        <p className="text-sm bg-card border border-border-soft rounded-xl px-4 py-3 m-0">{escucha.avisoAccion}</p>
+      )}
       {error && <p className="text-sm text-accent font-medium m-0">{error}</p>}
 
       {cargando && <p className="text-sm text-muted m-0">Cargando…</p>}
 
-      <div className="max-w-xl flex flex-col gap-4 w-full">
+      <div className="flex flex-col gap-4 w-full">
       {!cargando && !error && playlists.length === 0 && (
         <div className="bg-card rounded-2xl border border-border-soft p-8 text-center text-muted text-sm">
           Todavía no hay playlists guardadas. Armá una desde el Catálogo seleccionando tracks.
@@ -500,28 +507,18 @@ export default function PlaylistsPage() {
               </button>
 
               {abierta && (
-                <div className="px-4 pb-4 pt-0.5 flex flex-col gap-3 border-t border-border-soft">
-                  {tracks.length > 0 ? (
-                    <ul className="flex flex-col gap-1 m-0 pl-0 list-none text-sm pt-3">
-                      {tracks.map((t) => (
-                        <li key={t.id} className="flex items-center justify-between gap-3 text-body">
-                          <div className="min-w-0 flex-1">
-                            <div className="truncate">{t.titulo}</div>
-                            {(t.remixer || t.artista_original) && (
-                              <div className="text-xs text-muted truncate">
-                                {t.remixer ? `Remix: ${t.remixer}` : ""}
-                                {t.remixer && t.artista_original ? " · " : ""}
-                                {t.artista_original ? `Original: ${t.artista_original}` : ""}
-                              </div>
-                            )}
-                          </div>
-                          <span className="text-xs text-muted shrink-0">{formatearBpm(t.bpm)} bpm</span>
-                        </li>
-                      ))}
-                    </ul>
-                  ) : (
-                    <p className="text-xs text-muted m-0 pt-3">Esta playlist todavía no tiene temas.</p>
-                  )}
+                <div className="px-4 pb-4 pt-3 flex flex-col gap-3 border-t border-border-soft">
+                  {/* Mismo componente de fila que Favoritos/Novedades/
+                      Descargas: cada tema tiene acá su propio play/pausa
+                      (toca uno y sigue con los que vienen después DENTRO
+                      de esta playlist), corazón, sin conexión y bajar. */}
+                  <ListaTracks
+                    tracks={tracks}
+                    acciones={accionesTracks}
+                    puedeDescargar={esLicenciaDj(perfil)}
+                    vacio="Esta playlist todavía no tiene temas."
+                    conTarjeta={false}
+                  />
 
                   <div className="flex items-center gap-3 pt-1 flex-wrap">
                     <button
@@ -608,6 +605,11 @@ export default function PlaylistsPage() {
         })}
       </div>
       </div>
+
+      <AvisoSuscripcionModal
+        mensaje={escucha.avisoSuscripcion}
+        onCerrar={() => escucha.setAvisoSuscripcion(null)}
+      />
     </div>
   );
 }

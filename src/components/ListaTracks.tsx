@@ -48,6 +48,7 @@ export default function ListaTracks({
   titulo,
   vacio = "No hay temas para mostrar.",
   puedeDescargar = true,
+  conTarjeta = true,
 }: {
   tracks: TrackResumen[];
   acciones: AccionesFila;
@@ -58,12 +59,22 @@ export default function ListaTracks({
    * el botón de bajar ni se dibuja (no solo se deshabilita). Default true
    * para no romper a nadie que todavía no pasa este prop. */
   puedeDescargar?: boolean;
+  /** false cuando esta lista ya vive adentro de otra tarjeta (p.ej. el
+   * contenido desplegado de una playlist en PlaylistsPage) — sin esto se
+   * veía una tarjeta (mismo fondo, mismo borde) metida dentro de otra.
+   * Default true: ninguna página existente pasa este prop, así que su
+   * aspecto no cambia. */
+  conTarjeta?: boolean;
 }) {
   return (
     <div className="flex flex-col gap-2.5">
       {titulo && <h2 className="font-display font-bold text-base m-0 text-muted">{titulo}</h2>}
-      <div className="bg-card rounded-2xl border border-border-soft overflow-hidden">
-        {tracks.length === 0 && <div className="p-8 text-center text-muted text-sm">{vacio}</div>}
+      <div className={conTarjeta ? "bg-card rounded-2xl border border-border-soft overflow-hidden" : ""}>
+        {tracks.length === 0 && (
+          <div className={conTarjeta ? "p-8 text-center text-muted text-sm" : "py-6 text-center text-muted text-sm"}>
+            {vacio}
+          </div>
+        )}
         {tracks.map((t, i) => {
           const sonando = acciones.estaSonando(t.id);
           return (
