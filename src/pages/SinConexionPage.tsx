@@ -1,11 +1,28 @@
 import { useEffect, useMemo, useState } from "react";
+import { supabase } from "../lib/supabase";
 import { formatearTamano, mensajeErrorAmigable } from "../lib/format";
-import { borrarOfflineDelTodo, espacioUsadoBytes, listarGuardados, onCambioOffline, type ItemOffline } from "../lib/offline";
+import {
+  borrarOfflineDelTodo,
+  espacioUsadoBytes,
+  listarGuardados,
+  obtenerUrlReproduccion,
+  onCambioOffline,
+  type ItemOffline,
+} from "../lib/offline";
 import type { TrackResumen } from "../lib/tracks";
 import { useAccionesLista } from "../lib/escucha";
 import { useAuth, esLicenciaDj } from "../lib/auth";
+import { usePlayer } from "../lib/player";
+import { ApiError } from "../lib/api";
 import ListaTracks, { type AccionesFila } from "../components/ListaTracks";
+import CaratulaPlaylist from "../components/CaratulaPlaylist";
 import AvisoSuscripcionModal from "../components/AvisoSuscripcionModal";
+
+const PREFIJO_PLAYLIST = "playlist:";
+/** Clave reservada para el grupo de temas guardados a mano (ícono suelto
+ * en Catálogo/Favoritos/etc.), que no vienen de ninguna playlist — no
+ * puede chocar con un id real de playlist porque esos son UUIDs. */
+const CLAVE_SUELTOS = "__sueltos__";
 
 /** Convierte la metadata guardada en IndexedDB a la forma que espera
  * <ListaTracks> — los campos que no se guardaron (género/fecha/subido
@@ -28,6 +45,12 @@ function comoTrackResumen(item: ItemOffline): TrackResumen {
   };
 }
 
+interface GrupoOffline {
+  clave: string;
+  nombre: string;
+  tracks: TrackResumen[];
+}
+
 /**
  * Gestión de lo guardado para escuchar sin conexión (cifrado, en este
  * celular/navegador — ver lib/offline.ts). A diferencia de "Descargas"
@@ -35,20 +58,44 @@ function comoTrackResumen(item: ItemOffline): TrackResumen {
  * usuario: temas guardados a mano desde cualquier lista, o bajados en
  * bloque desde una playlist completa.
  *
+ * Agrupado por playlist (mismo estilo "acordeón" que PlaylistsPage: se
+ * ve el nombre y la cantidad, y al tocarlo se despliega la lista
+ * completa con su propio botón de "Reproducir" + cada tema con su play
+ * individual) — a pedido de Edgar, que lo tenía como una sola lista
+ * plana de todos los temas mezclados. Cada tema guardado ya trae en
+ * `origenes` de qué playlist vino (si vino de alguna, ver lib/offline.ts:
+ * "playlist:<id>"), así que no hace falta inventar nada nuevo, solo
+ * agrupar por eso. Los guardados "a mano" (ícono suelto, sin playlist
+ * detrás) van a un grupo aparte, "Guardados sueltos".
+ *
+ * Un mismo tema puede aparecer en MÁS DE UN grupo a la vez (si se
+ * guardó por más de un motivo — p.ej. de una playlist Y también a
+ * mano): es un reflejo fiel de cómo ya funciona el guardado offline,
+ * no una rareza nueva de esta pantalla.
+ *
  * El ícono de cada fila acá SIEMPRE se ve "guardado" (todo lo que se
  * lista ya está offline, venga de donde venga) y tocarlo lo saca DEL
  * TODO — a diferencia del mismo ícono en el Catálogo/Favoritos/etc.,
  * donde solo maneja el guardado "a mano" (ver comentario en
  * useAccionesLista). Acá no hay ambigüedad posible: todo lo que se ve es
- * justamente lo guardado, así que "sacarlo" borra lo que sea.
+ * justamente lo guardado, así que "sacarlo" borra lo que sea (de
+ * CUALQUIER grupo en el que apareciera).
  */
 export default function SinConexionPage() {
   const { perfil } = useAuth();
+  const player = usePlayer();
   const [items, setItems] = useState<ItemOffline[]>([]);
   const [bytesTotal, setBytesTotal] = useState(0);
   const [cargando, setCargando] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [quitandoId, setQuitandoId] = useState<string | null>(null);
+  const [nombresPlaylist, setNombresPlaylist] = useState<Record<string, string>>({});
+
+  // Qué grupo está desplegado ahora mismo — solo uno a la vez, igual que
+  // en PlaylistsPage.
+  const [expandidoClave, setExpandidoClave] = useState<string | null>(null);
+  const [reproduciendoClave, setReproduciendoClave] = useState<string | null>(null);
+  const [avisoReproducir, setAvisoReproducir] = useState<string | null>(null);
 
   useEffect(() => {
     let cancelado = false;
@@ -72,8 +119,68 @@ export default function SinConexionPage() {
     };
   }, []);
 
-  const tracks = useMemo(() => items.map(comoTrackResumen), [items]);
-  const { acciones: accionesBase, escucha } = useAccionesLista(tracks);
+  // Agrupa por origen: cada id de playlist referenciado en "origenes"
+  // junta sus temas; lo guardado "a mano" va aparte.
+  const { porPlaylistId, idsPlaylist, sueltos } = useMemo(() => {
+    const porPlaylistId: Record<string, TrackResumen[]> = {};
+    const sueltos: TrackResumen[] = [];
+    for (const item of items) {
+      const track = comoTrackResumen(item);
+      for (const origen of item.origenes) {
+        if (origen.startsWith(PREFIJO_PLAYLIST)) {
+          const id = origen.slice(PREFIJO_PLAYLIST.length);
+          (porPlaylistId[id] ??= []).push(track);
+        }
+      }
+      if (item.origenes.includes("manual")) sueltos.push(track);
+    }
+    return { porPlaylistId, idsPlaylist: Object.keys(porPlaylistId), sueltos };
+  }, [items]);
+
+  // Nombres reales de esas playlists — se buscan solo cuando cambia el
+  // CONJUNTO de ids referenciados (no en cada render ni con cada cambio
+  // de bytes/orden), comparando contra lo que ya se tiene para no pedirle
+  // de más a Supabase.
+  useEffect(() => {
+    const faltantes = idsPlaylist.filter((id) => !(id in nombresPlaylist));
+    if (faltantes.length === 0) return;
+    let cancelado = false;
+    (async () => {
+      const { data } = await supabase.from("playlists").select("id, nombre").in("id", faltantes);
+      if (cancelado) return;
+      setNombresPlaylist((prev) => {
+        const siguiente = { ...prev };
+        for (const id of faltantes) siguiente[id] = "Playlist (no encontrada)";
+        for (const fila of data ?? []) siguiente[fila.id as string] = fila.nombre as string;
+        return siguiente;
+      });
+    })();
+    return () => {
+      cancelado = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [idsPlaylist.join(",")]);
+
+  const grupos: GrupoOffline[] = useMemo(() => {
+    const deLasPlaylists: GrupoOffline[] = idsPlaylist
+      .map((id) => ({
+        clave: id,
+        // Si la playlist ya no existe (se borró sin pasar por el botón
+        // de la propia app, p.ej. a mano en Supabase) nombresPlaylist[id]
+        // queda en "Playlist (no encontrada)" — no se pierde el tema,
+        // solo se ve sin nombre real.
+        nombre: nombresPlaylist[id] ?? "Cargando…",
+        tracks: porPlaylistId[id],
+      }))
+      .sort((a, b) => a.nombre.localeCompare(b.nombre));
+    const grupoSueltos: GrupoOffline[] =
+      sueltos.length > 0 ? [{ clave: CLAVE_SUELTOS, nombre: "Guardados sueltos", tracks: sueltos }] : [];
+    return [...deLasPlaylists, ...grupoSueltos];
+  }, [idsPlaylist, porPlaylistId, sueltos, nombresPlaylist]);
+
+  const grupoExpandido = grupos.find((g) => g.clave === expandidoClave) ?? null;
+  const tracksDelGrupoExpandido = grupoExpandido?.tracks ?? [];
+  const { acciones: accionesBase, escucha } = useAccionesLista(tracksDelGrupoExpandido);
 
   async function quitar(id: string) {
     setQuitandoId(id);
@@ -96,6 +203,53 @@ export default function SinConexionPage() {
     onToggleOffline: (track) => void quitar(track.id),
   };
 
+  // Arranca el grupo entero en el reproductor global, en orden, con
+  // reproducción continua — mismo mecanismo que "Reproducir" en
+  // PlaylistsPage, pero resolviendo con obtenerUrlReproduccion (la
+  // misma que ya usa cada play individual acá): como todo esto YA está
+  // guardado offline, nunca pega contra la red, tal cual promete el
+  // nombre de la pantalla.
+  async function reproducirGrupo(grupo: GrupoOffline) {
+    if (grupo.tracks.length === 0) return;
+    setAvisoReproducir(null);
+    setReproduciendoClave(grupo.clave);
+    try {
+      const primero = grupo.tracks[0];
+      const { url, duracion_seg, peaks } = await obtenerUrlReproduccion(primero.id);
+      if (!player.modoContinuo) player.toggleModoContinuo();
+      player.reproducir(
+        {
+          id: primero.id,
+          titulo: primero.titulo,
+          artista_original: primero.artista_original,
+          remixer: primero.remixer,
+          duracion_seg: duracion_seg ?? primero.duracion_seg,
+          portada_url: primero.portada_url,
+          url,
+          peaks,
+        },
+        {
+          cola: grupo.tracks.map((t) => ({
+            id: t.id,
+            titulo: t.titulo,
+            artista_original: t.artista_original,
+            remixer: t.remixer,
+            duracion_seg: t.duracion_seg,
+            portada_url: t.portada_url,
+          })),
+          resolverUrl: async (id) => {
+            const r = await obtenerUrlReproduccion(id);
+            return { url: r.url, duracion_seg: r.duracion_seg, peaks: r.peaks };
+          },
+        },
+      );
+    } catch (e) {
+      setAvisoReproducir(e instanceof ApiError ? e.message : mensajeErrorAmigable(e));
+    } finally {
+      setReproduciendoClave(null);
+    }
+  }
+
   return (
     <div className="flex flex-col gap-6">
       <div>
@@ -112,19 +266,80 @@ export default function SinConexionPage() {
         )}
       </div>
 
+      {avisoReproducir && (
+        <p className="text-sm bg-card border border-border-soft rounded-xl px-4 py-3 m-0">{avisoReproducir}</p>
+      )}
       {escucha.avisoAccion && (
         <p className="text-sm bg-card border border-border-soft rounded-xl px-4 py-3 m-0">{escucha.avisoAccion}</p>
       )}
       {error && <p className="text-sm text-accent font-medium m-0">{error}</p>}
       {cargando && <p className="text-sm text-muted m-0">Cargando…</p>}
 
-      {!cargando && (
-        <ListaTracks
-          tracks={tracks}
-          acciones={acciones}
-          vacio="Todavía no guardaste nada para escuchar sin conexión."
-          puedeDescargar={esLicenciaDj(perfil)}
-        />
+      {!cargando && grupos.length === 0 && (
+        <div className="bg-card rounded-2xl border border-border-soft p-8 text-center text-muted text-sm">
+          Todavía no guardaste nada para escuchar sin conexión.
+        </div>
+      )}
+
+      {!cargando && grupos.length > 0 && (
+        <div className="flex flex-col gap-2.5">
+          {grupos.map((g) => {
+            const abierto = expandidoClave === g.clave;
+            return (
+              <div key={g.clave} className="bg-card rounded-2xl border border-border-soft overflow-hidden">
+                <button
+                  type="button"
+                  onClick={() => setExpandidoClave((actual) => (actual === g.clave ? null : g.clave))}
+                  aria-expanded={abierto}
+                  className="w-full flex items-center gap-3 p-3 text-left appearance-none bg-transparent border-none cursor-pointer"
+                >
+                  <CaratulaPlaylist tracks={g.tracks} nombre={g.nombre} className="w-14 h-14 rounded-lg" />
+                  <div className="min-w-0 flex-1">
+                    <h2 className="font-display font-bold text-base m-0 truncate">{g.nombre}</h2>
+                    <p className="text-xs text-muted mt-0.5 m-0 truncate">
+                      {g.tracks.length} track{g.tracks.length === 1 ? "" : "s"}
+                    </p>
+                  </div>
+                  <svg
+                    width="16"
+                    height="16"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    className={`shrink-0 text-muted transition-transform ${abierto ? "rotate-180" : ""}`}
+                  >
+                    <path d="M6 9l6 6 6-6" />
+                  </svg>
+                </button>
+
+                {abierto && (
+                  <div className="px-4 pb-4 pt-3 flex flex-col gap-3 border-t border-border-soft">
+                    <ListaTracks
+                      tracks={g.tracks}
+                      acciones={acciones}
+                      puedeDescargar={esLicenciaDj(perfil)}
+                      vacio="Este grupo todavía no tiene temas."
+                      conTarjeta={false}
+                    />
+                    <div className="flex items-center gap-3 pt-1 flex-wrap">
+                      <button
+                        type="button"
+                        onClick={() => reproducirGrupo(g)}
+                        disabled={reproduciendoClave === g.clave || g.tracks.length === 0}
+                        className="text-sm font-semibold bg-accent text-white px-4 py-2 rounded-full appearance-none border-none cursor-pointer disabled:opacity-50"
+                      >
+                        {reproduciendoClave === g.clave ? "Cargando…" : "Reproducir"}
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
       )}
 
       <AvisoSuscripcionModal mensaje={escucha.avisoSuscripcion} onCerrar={() => escucha.setAvisoSuscripcion(null)} />
