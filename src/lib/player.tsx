@@ -91,34 +91,6 @@ export type EstadoReproduccion = "cargando" | "sonando" | "pausado";
 const SILENCIO_DATA_URI =
   "data:audio/wav;base64,UklGRsYMAABXQVZFZm10IBAAAAABAAEAQB8AAIA+AAACABAATElTVBoAAABJTkZPSVNGVA4AAABMYXZmNjAuMTYuMTAwAGRhdGGADAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=";
 
-/**
- * Destapa (ws.setMuted(false)) recién cuando el navegador confirma con un
- * "timeupdate" REAL que el audio nuevo ya está sonando de verdad — nunca
- * apenas play() resuelve (play() puede resolver antes de que salga sonido
- * real, sobre todo justo después de cambiarle el "src" al mismo <audio>
- * reutilizado de toda la sesión — ver el comentario grande, más abajo, en
- * el useEffect que llama a ws.load() en cada cambio de tema) ni con un
- * timer fijo (con la pantalla bloqueada, Chrome puede demorar los timers
- * de una pestaña en segundo plano mucho más que cualquier margen
- * razonable — timeupdate en cambio sigue llegando). Es exactamente el
- * mismo mecanismo que ya usa reanudarConCebado (ver su comentario grande)
- * para el bug DISTINTO de "reanuda pero no suena" — acá se reusa para
- * silenciar el instante de la propia transición de un tema al siguiente,
- * que es donde Edgar reportó un ruido fuerte y corto ("Pick!!") en CADA
- * cambio de tema, desde siempre (no algo nuevo).
- */
-function destaparCuandoArranque(ws: WaveSurfer) {
-  let resuelto = false;
-  const destapar = () => {
-    if (resuelto) return;
-    resuelto = true;
-    cancelarSuscripcion();
-    ws.setMuted(false);
-  };
-  const cancelarSuscripcion = ws.once("timeupdate", () => destapar());
-  setTimeout(destapar, 1500);
-}
-
 interface ReproducirOpciones {
   /** Lista ordenada de la que forma parte este track (p.ej. el catálogo
    * filtrado tal cual se ve en pantalla en ese momento) — define qué
@@ -585,19 +557,10 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
         // Por si el navegador igual lo bloquea en algún caso raro (pestaña
         // en segundo plano, modo ahorro de datos, etc.) — así no se queda
         // colgado en "cargando" para siempre sin avisar nada.
-        ws?.play()
-          .then(() => {
-            // Recién acá se destapa — ver "ws.setMuted(true)" en el
-            // useEffect de más abajo (justo antes de ws.load()) y el
-            // comentario grande de destaparCuandoArranque sobre el
-            // "Pick!!" que reportó Edgar en cada cambio de tema.
-            if (ws) destaparCuandoArranque(ws);
-          })
-          .catch(() => {
-            ws?.setMuted(false);
-            setError("El navegador bloqueó la reproducción automática — tocá play para seguir.");
-            setEstado("pausado");
-          });
+        ws?.play().catch(() => {
+          setError("El navegador bloqueó la reproducción automática — tocá play para seguir.");
+          setEstado("pausado");
+        });
       });
       ws.on("play", () => {
         // Limpia cualquier error de un intento anterior (p.ej. "el
@@ -792,12 +755,6 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
         // (!trackActual) return null"), incluido el <p> de este mismo
         // error, así que nunca se llegaba a VER ningún aviso. Dejando el
         // track puesto (en pausa), el mensaje queda visible de verdad.
-        //
-        // Red de seguridad: si este tema se había muteado para la
-        // transición (ver "ws.setMuted(true)" antes de ws.load() más
-        // abajo) y nunca llega a "ready"/"play" por este error, no debe
-        // quedar mudo para siempre — se destapa acá igual.
-        ws?.setMuted(false);
         console.error("wavesurfer error:", err);
         setError("No se pudo reproducir (probablemente falta CORS en el bucket de R2).");
         setEstado("pausado");
@@ -816,23 +773,6 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     // backend manda un solo array plano (mono, alcanza para dibujar la
     // onda), así que se envuelve acá en un array de un solo canal.
     const channelData = trackActual.peaks ? [trackActual.peaks] : undefined;
-
-    // Mutear ANTES de cambiar de tema (se destapa en destaparCuandoArranque,
-    // llamado desde "ready" más arriba): Edgar reportó un ruido fuerte y
-    // corto ("Pick!!") justo al arrancar CADA tema nuevo — de siempre, no
-    // algo que haya roto hoy. El <audio> de wavesurfer es el MISMO de toda
-    // la sesión de escucha (ver el comentario grande más arriba sobre por
-    // qué no se recrea por tema, para no perder el desbloqueo de autoplay
-    // del celular) — cambiarle el "src" acá reinicia su pipeline de
-    // decodificación mientras el tema anterior recién está terminando de
-    // vaciar el suyo, y ese swap es un punto clásico de click/pop audible
-    // (un salto abrupto de amplitud de un stream al otro, se perciba o no
-    // como "contenido" reconocible del tema anterior). Mutear durante esa
-    // ventana — el mismo truco que ya usa reanudarConCebado para el bug
-    // DISTINTO de "reanuda pero no suena" — tapa ese instante sin tocar el
-    // audio de silencio en loop (ese es un <audio> aparte, sigue sonando
-    // siempre) ni nada de la lógica de avance/cola.
-    ws.setMuted(true);
     ws.load(trackActual.url, channelData, trackActual.duracion_seg ?? undefined);
     // Por si Android llegó a pausar el audio de silencio por su cuenta
     // (p.ej. en algún ciclo previo de throttling) — lo reafirma en cada
