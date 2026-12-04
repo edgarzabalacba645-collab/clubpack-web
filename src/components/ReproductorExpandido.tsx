@@ -3,6 +3,9 @@ import { usePlayer } from "../lib/player";
 import { formatearDuracion } from "../lib/format";
 import { esLicenciaDj, useAuth } from "../lib/auth";
 import { abrirDescargaDirecta, ApiError, obtenerUrlDescarga } from "../lib/api";
+import { useFavoritos } from "../lib/favoritos";
+import BotonCorazon from "./BotonCorazon";
+import MenuContextualTrack from "./MenuContextualTrack";
 import Portada from "./Portada";
 import {
   IconAnteriorMini,
@@ -52,6 +55,7 @@ export default function ReproductorExpandido({ onCerrar }: { onCerrar: () => voi
     buscarPosicion,
   } = usePlayer();
   const { perfil } = useAuth();
+  const { esFavorito, metricasDe, toggleFavorito } = useFavoritos();
 
   // Animación de entrada (desliza desde abajo) — se monta ya trasladado
   // fuera de pantalla y en el próximo frame se saca la clase, para que la
@@ -159,15 +163,31 @@ export default function ReproductorExpandido({ onCerrar }: { onCerrar: () => voi
           <IconChevronDown />
         </button>
         <span className="text-xs font-semibold text-muted uppercase tracking-wide">Reproduciendo</span>
-        <div className="w-9 h-9" aria-hidden="true" />
+        {/* Mismo menú "⋮" que usan las filas del catálogo/listas (ver
+            MenuContextualTrack) — acá sin "Agregar a la cola" (no tiene
+            sentido para el tema que ya está sonando): enCola solo esconde
+            esa opción, y al no pasar onQuitarDeCola tampoco aparece
+            "Sacar de la cola". Queda "Agregar a playlist"/"Crear playlist
+            desde este tema", que es justo lo que pidió Edgar. */}
+        <MenuContextualTrack track={trackActual} enCola />
       </div>
 
       <div className="flex-1 min-h-0 flex flex-col items-center justify-center gap-6 px-6 sm:px-10 pb-8 overflow-y-auto">
-        <Portada
-          path={trackActual.portada_url}
-          alt={trackActual.titulo}
-          className="w-full max-w-[320px] aspect-square rounded-2xl object-cover shadow-lg shrink-0"
-        />
+        <div className="relative w-full max-w-[320px] shrink-0">
+          <Portada
+            path={trackActual.portada_url}
+            alt={trackActual.titulo}
+            className="w-full aspect-square rounded-2xl object-cover shadow-lg"
+          />
+          <span className="absolute top-2.5 right-2.5">
+            <BotonCorazon
+              variante="portada"
+              activo={esFavorito(trackActual.id)}
+              cantidad={metricasDe(trackActual.id).favoritos}
+              onClick={() => void toggleFavorito(trackActual.id)}
+            />
+          </span>
+        </div>
 
         <div className="w-full max-w-[320px] flex flex-col gap-1 text-center">
           <h2 className="font-display font-bold text-xl m-0 truncate">{trackActual.titulo}</h2>
