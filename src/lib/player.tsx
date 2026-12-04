@@ -263,6 +263,22 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   // haya pedido ni el tema haya llegado a su fin natural (eso dispara
   // "finish", no "pause") — ver el porqué completo en el handler "pause".
   const pausaIntencionalRef = useRef(false);
+  // Reintentos CONSECUTIVOS de pausa fantasma ya gastados para el tema
+  // actual (ver el reintento automático en el handler "pause" más abajo)
+  // — se resetea a 0 apenas un "play" de verdad llega a buen puerto (sea
+  // el arranque normal de un tema o un reintento que sí funcionó). Sin
+  // este tope, una pausa impuesta por el sistema que NO es transitoria
+  // (por ejemplo, Android/MIUI directamente revocando el foco de audio en
+  // segundo plano por batería/Doze, no un hueco de un instante) dispararía
+  // reanudarConCebado() una y otra vez sin límite — y reintentar tomar
+  // foco de audio en loop, en segundo plano, es exactamente el patrón de
+  // actividad que un sistema operativo (MIUI/HyperOS en particular, ya
+  // identificado como agresivo acá — ver "ícono pegado"/"audio mudo" más
+  // abajo) usa para decidir matar el proceso entero de la app, no solo
+  // pausar el audio. Un tope bajo sigue arreglando el síntoma original
+  // (una pausa fantasma suelta, puntual) sin arriesgar ese loop.
+  const intentosPausaFantasmaRef = useRef(0);
+  const LIMITE_REINTENTOS_PAUSA_FANTASMA = 3;
 
   // Intento de forzar a Android a repintar la notificación de la pantalla
   // bloqueada (para corregir el ícono de play/pausa que se le queda
@@ -474,6 +490,9 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     setDuracionRealSeg(null);
     // Tema nuevo (o el mismo recargado): su escucha todavía no se anotó.
     reproduccionRegistradaRef.current = false;
+    // Tema nuevo: los reintentos de pausa fantasma del tema anterior no
+    // cuentan para este (ver intentosPausaFantasmaRef más arriba).
+    intentosPausaFantasmaRef.current = 0;
 
     // Reproducción continua en el celular: antes cada tema destruía la
     // instancia de wavesurfer y creaba una nueva — eso crea un <audio> del
@@ -555,6 +574,12 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
         // sistema operativo lee para decidir qué ícono mostrar en la
         // notificación de la pantalla de bloqueo.
         if ("mediaSession" in navigator) navigator.mediaSession.playbackState = "playing";
+        // Un "play" de verdad es la señal de que se recuperó del todo —
+        // resetea el contador de reintentos de pausa fantasma (ver el
+        // tope en el handler "pause" más abajo), sea porque este es el
+        // arranque normal de un tema o porque un reintento automático
+        // SÍ funcionó.
+        intentosPausaFantasmaRef.current = 0;
         // Cancela cualquier pausa-del-silencio pendiente (ver el "pause"
         // de acá abajo) y reanuda el silencio si ya se había pausado de
         // verdad (pausa genuina seguida de reanudar).
@@ -668,13 +693,35 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
         // reproducción continua está activa, se reintenta reanudar sola
         // — mismo camino que reanudar a mano (reanudarConCebado), con su
         // mismo cebado mudo para el bug de "arranca pero no suena".
+        //
+        // TOPE a esos reintentos (ver intentosPausaFantasmaRef más arriba):
+        // esto es nuevo a partir de que Edgar reportó cierres de LA APP
+        // ENTERA (no solo la reproducción) con música sonando y el celular
+        // bloqueado — sospecha fundada: una pausa fantasma que NO es un
+        // hueco transitorio sino el sistema cortando el foco de audio en
+        // segundo plano de verdad (batería/Doze) dispara este reintento,
+        // que vuelve a pausarse igual, que vuelve a reintentar… sin tope,
+        // eso es un loop pidiendo foco de audio en segundo plano sin
+        // parar, que es justo el patrón que un Android agresivo con la
+        // batería (MIUI/HyperOS, ya documentado acá como más estricto que
+        // el promedio) usa para decidir matar el proceso entero. Con un
+        // tope bajo, una pausa fantasma SUELTA (el caso original) se sigue
+        // arreglando sola; una racha de pausas seguidas se abandona y
+        // queda pausado de verdad, avisando por qué.
         if (pausarSilencioTimeoutRef.current) clearTimeout(pausarSilencioTimeoutRef.current);
         pausarSilencioTimeoutRef.current = setTimeout(() => {
           pausarSilencioTimeoutRef.current = null;
           if (!wsRef.current?.isPlaying()) {
             audioSilencioRef.current?.pause();
             if (!fuePausaIntencional && modoContinuoRef.current) {
-              void reanudarConCebado();
+              if (intentosPausaFantasmaRef.current < LIMITE_REINTENTOS_PAUSA_FANTASMA) {
+                intentosPausaFantasmaRef.current += 1;
+                void reanudarConCebado();
+              } else {
+                setError(
+                  "La reproducción en segundo plano se cortó varias veces seguidas — abrí la app y tocá play para seguir.",
+                );
+              }
             }
           }
         }, 500);
