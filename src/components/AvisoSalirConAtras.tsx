@@ -13,37 +13,38 @@ import { useEffect, useRef, useState } from "react";
  * queda sin nada más para sacar (por ejemplo, apenas se abre la app y
  * sin haber navegado a ningún lado todavía), Android no tiene otra cosa
  * que hacer que cerrar la app directo. No hay ningún evento que la app
- * pueda atajar en ESE instante puntual — por eso no alcanza con "escuchar
- * el botón atrás", hay que ADELANTARSE dejando siempre una entrada de
- * resguardo en el historial.
+ * pueda atajar en ESE instante puntual — por eso no alcanza con
+ * "escuchar el botón atrás", hay que ADELANTARSE dejando siempre una
+ * entrada de resguardo en el historial.
  *
- * La solución (la misma que usan WhatsApp y la mayoría de las apps
- * Android con esta pantalla única / navegación por pestañas, no por
- * "iself apilado"): mantener siempre UNA entrada de más en el historial,
- * con la MISMA url que la actual (pushState sin url = no se nota ningún
- * cambio de pantalla). Cuando el usuario toca atrás y consume esa
- * entrada, en vez de dejar que se note:
- *   - si es la PRIMERA vez (o ya pasó el margen de los últimos ~2.5s):
- *     mostramos el aviso "Tocá atrás de nuevo para salir" y reponemos
- *     la entrada de resguardo — la salida real queda pospuesta.
- *   - si el usuario insiste y toca atrás DE NUEVO dentro de ese margen:
- *     esta vez no reponemos nada, y se deja que el "atrás" corra de
- *     verdad (puede terminar cerrando la app, o yendo a la pantalla
- *     anterior real si todavía quedaba alguna más abajo).
+ * PRIMER INTENTO (ya descartado): un aviso tipo "tocá atrás de nuevo
+ * para salir" que se autoocultaba solo a los ~2.5s. Edgar lo probó:
+ * esperó más de esos 2.5s, tocó atrás de nuevo, y la app se cerró
+ * igual — osea que el margen por tiempo no era confiable (Android
+ * puede frenar/demorar los timers de la pestaña en segundo plano o con
+ * la pantalla bloqueada, así que ese cronómetro no es de fiar). Edgar
+ * mismo pidió algo "más grande y definitivo": un cartel de confirmación
+ * que se quede ahí, sin vencimiento por tiempo, con botones "Sí"/"No".
+ *
+ * ESTA VERSIÓN: sin ningún timer. Cada vez que se consume la entrada de
+ * resguardo (cualquier toque de atrás que la gaste), SIEMPRE se repone
+ * una entrada nueva al toque (así nunca queda desprotegido) y se
+ * muestra un modal fijo "¿Querés cerrar PLAYLIST?" que se queda ahí
+ * hasta que el usuario responde:
+ *   - "No, quedarme": cierra el modal nomás — ya quedó repuesto el
+ *     resguardo, así que el próximo toque de atrás vuelve a preguntar.
+ *   - "Sí, cerrar": deja pasar un "atrás" real (sin reponer nada) para
+ *     avanzar hacia el fondo de verdad del historial. OJO: una página
+ *     web no tiene forma de forzar el cierre de la ventana/app desde
+ *     JavaScript si no fue ella quien la abrió (por seguridad del
+ *     navegador) — así que esto hace lo más parecido posible, pero en
+ *     algunos casos puede hacer falta un toque de atrás más (ya sin
+ *     ningún aviso de por medio) para que efectivamente se cierre.
  *
  * Es deliberadamente GLOBAL (vale para toda la app, no distingue en qué
  * pantalla estás ni si hay un tema sonando — Edgar pidió, directamente,
- * que atrás nunca cierre de golpe) y deliberadamente SIMPLE: no intenta
- * reconstruir con precisión "cuántas pantallas reales visitadas quedan
- * abajo" (eso requeriría llevar la cuenta en sincronía con cada
- * navegación de React Router, mucho más frágil de mantener bien). La
- * consecuencia de esta simpleza: el aviso puede aparecer también en
- * algún toque de atrás que SÍ tenía una pantalla real a la que volver
- * (no solo cuando se está por cerrar la app del todo) — un aviso de más
- * no rompe nada, perder un tema sonando de golpe si lo hace.
+ * que atrás nunca cierre de golpe).
  */
-
-const DURACION_AVISO_MS = 2500;
 
 function reponerResguardo() {
   // Sin segundo argumento de url: reusa la url actual tal cual está, así
@@ -52,9 +53,8 @@ function reponerResguardo() {
 }
 
 export default function AvisoSalirConAtras() {
-  const [mostrarAviso, setMostrarAviso] = useState(false);
-  const avisadoRef = useRef(false);
-  const timeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [confirmando, setConfirmando] = useState(false);
+  const saliendoConfirmadoRef = useRef(false);
 
   useEffect(() => {
     // Entrada de resguardo inicial, apenas arranca la app — así, aunque
@@ -63,42 +63,66 @@ export default function AvisoSalirConAtras() {
     reponerResguardo();
 
     function alTocarAtras() {
-      if (avisadoRef.current) {
-        // Ya habíamos avisado hace poco y el usuario insistió: dejamos
-        // que esta vez corra de verdad (no reponemos nada).
-        avisadoRef.current = false;
-        if (timeoutRef.current) clearTimeout(timeoutRef.current);
+      if (saliendoConfirmadoRef.current) {
+        // Este "atrás" lo disparamos nosotros mismos, después de que el
+        // usuario tocó "Sí, cerrar" en el modal — lo dejamos correr tal
+        // cual, sin volver a interceptarlo.
+        saliendoConfirmadoRef.current = false;
         return;
       }
-      // Primera vez (o ya venció el margen anterior): neutralizamos este
-      // "atrás" reponiendo YA MISMO una entrada de resguardo nueva — no
-      // se nota ningún cambio — y avisamos.
+      // Cualquier otro toque de atrás (el primero, o cualquiera
+      // posterior mientras el modal ya estuviera abierto): reponemos el
+      // resguardo YA MISMO — no se nota ningún cambio de pantalla — y
+      // mostramos el modal. Sin cronómetro: se queda ahí hasta que el
+      // usuario responda.
       reponerResguardo();
-      avisadoRef.current = true;
-      setMostrarAviso(true);
-      if (timeoutRef.current) clearTimeout(timeoutRef.current);
-      timeoutRef.current = setTimeout(() => {
-        avisadoRef.current = false;
-        setMostrarAviso(false);
-      }, DURACION_AVISO_MS);
+      setConfirmando(true);
     }
 
     window.addEventListener("popstate", alTocarAtras);
-    return () => {
-      window.removeEventListener("popstate", alTocarAtras);
-      if (timeoutRef.current) clearTimeout(timeoutRef.current);
-    };
+    return () => window.removeEventListener("popstate", alTocarAtras);
   }, []);
 
-  if (!mostrarAviso) return null;
+  function quedarme() {
+    setConfirmando(false);
+  }
+
+  function cerrarDeVerdad() {
+    setConfirmando(false);
+    saliendoConfirmadoRef.current = true;
+    // Intento directo (funciona en algunos navegadores/shells cuando la
+    // ventana se abrió como PWA instalada) — si no hace nada, no pasa
+    // nada malo, seguimos con el camino de abajo.
+    window.close();
+    window.history.back();
+  }
+
+  if (!confirmando) return null;
 
   return (
-    <div className="fixed bottom-24 inset-x-0 z-40 flex justify-center px-4 pointer-events-none">
-      <div
-        role="status"
-        className="bg-ink text-cream text-sm font-medium rounded-full px-5 py-2.5 shadow-lg text-center"
-      >
-        Tocá atrás de nuevo para salir
+    <div className="fixed inset-0 bg-overlay flex items-center justify-center z-50 px-4">
+      <div className="bg-card rounded-2xl p-6 max-w-sm w-full flex flex-col gap-4 text-center items-center">
+        <span className="text-3xl" aria-hidden="true">
+          👋
+        </span>
+        <h2 className="font-display font-bold text-lg m-0">¿Querés cerrar PLAYLIST?</h2>
+        <p className="text-sm text-body leading-relaxed m-0">
+          Si hay un tema sonando, se va a cortar.
+        </p>
+        <button
+          type="button"
+          onClick={quedarme}
+          className="text-sm font-semibold bg-accent text-white px-6 py-3 rounded-full w-full appearance-none border-none cursor-pointer"
+        >
+          No, quedarme
+        </button>
+        <button
+          type="button"
+          onClick={cerrarDeVerdad}
+          className="text-sm font-semibold text-muted hover:text-ink appearance-none bg-transparent border-none cursor-pointer"
+        >
+          Sí, cerrar
+        </button>
       </div>
     </div>
   );
