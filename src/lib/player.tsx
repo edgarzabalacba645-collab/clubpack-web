@@ -106,42 +106,48 @@ const SILENCIO_DATA_URI =
   "data:audio/wav;base64,UklGRsYMAABXQVZFZm10IBAAAAABAAEAQB8AAIA+AAACABAATElTVBoAAABJTkZPSVNGVA4AAABMYXZmNjAuMTYuMTAwAGRhdGGADAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=";
 
 /**
- * Fundido de entrada CORTO (unos 50ms) al arrancar cada tema — para el
- * "Pick!!" que reportó Edgar en cada cambio de tema, en todo dispositivo,
- * desde siempre. Ya se probaron dos cosas que NO alcanzaron (ver el
- * historial de este archivo): mutear alrededor de ws.load() (un mute
- * binario solo MUEVE el salto brusco de amplitud a otro instante — no lo
- * elimina) y reparar un WAV de silencio de fondo que estaba truncado
- * (tampoco era la causa). Lo que queda, y encaja con TODOS los datos de
- * Edgar (pasa con cada tema, en parlante/auriculares/bluetooth/compu por
- * igual, siempre): un salto instantáneo de amplitud — de "nada sonando"
- * a sonando a full de un golpe — es, por sí solo, un click/pop audible
- * en cualquier reproductor digital, pase lo que pase en el archivo. Si
- * el primer instante del audio no arranca en silencio real (muy posible
- * en ediciones de DJ que entran directo en el bombo, sin ningún lead-in),
- * se escucha como golpe seco — y es exactamente igual en cualquier
- * dispositivo/navegador porque es una propiedad de CÓMO arranca el
- * audio, no de dónde se reproduce.
+ * Fundido de entrada al arrancar cada tema — para el "Pick!!" que reportó
+ * Edgar en cada cambio de tema, en todo dispositivo, desde siempre. Ya se
+ * probaron tres duraciones/mecanismos que NO alcanzaron (ver el historial
+ * de este archivo): mutear alrededor de ws.load() (un mute binario solo
+ * MUEVE el salto brusco de amplitud a otro instante — no lo elimina),
+ * reparar un WAV de silencio de fondo que estaba truncado (tampoco era la
+ * causa), y un primer fundido de apenas 50ms. Edgar precisó, escuchando
+ * con atención, que el golpe no se da en el instante 0 sino más o menos a
+ * mitad del primer segundo — por eso 50ms (que ya terminaba de subir el
+ * volumen mucho antes de ese punto) no tapaba nada. DURACION_FUNDIDO_MS
+ * ahora cubre hasta el 65% del primer segundo (~650ms), el propio número
+ * que pidió probar.
+ *
+ * Encaja con TODOS los datos de Edgar (pasa con cada tema, en
+ * parlante/auriculares/bluetooth/compu por igual, siempre): sea lo que
+ * sea que pasa unos cientos de ms después de arrancar un tema — un salto
+ * de amplitud, una reconexión de algo, lo que fuere — mientras el volumen
+ * todavía esté en rampa en ese instante, no se nota como golpe seco.
  *
  * wavesurfer/HTMLMediaElement no tienen una rampa de volumen con
  * precisión de muestra (a diferencia de un GainNode de Web Audio, que acá
  * no se usa — ver el comentario grande sobre el backend nativo más abajo,
  * en el useEffect que crea wavesurfer), así que se simula a los tumbos
- * con varios pasos de ws.setVolume() bien seguidos — alcanza: ningún paso
- * es un salto grande de golpe, que es lo único que de verdad se escucha
- * como "click".
+ * con varios pasos de ws.setVolume() bien seguidos — con PASOS_FUNDIDO
+ * pasos a lo largo de DURACION_FUNDIDO_MS, cada paso individual es chico
+ * (variación de volumen imperceptible paso a paso), que es lo que de
+ * verdad se necesita para que no suene como "click".
  *
  * `token`/`tokenRef`: si llega una pausa o un tema distinto a mitad de la
  * rampa, se corta sola (compara su propio token contra tokenRef.current
  * en cada paso) — nunca sigue subiendo el volumen de un tema que ya no es
  * el que suena.
  */
+const DURACION_FUNDIDO_MS = 650;
+const PASOS_FUNDIDO = 26;
+
 function iniciarFundidoEntrada(
   ws: WaveSurfer,
   tokenRef: { current: number },
   token: number,
-  duracionMs = 50,
-  pasos = 10,
+  duracionMs = DURACION_FUNDIDO_MS,
+  pasos = PASOS_FUNDIDO,
 ) {
   ws.setVolume(0);
   const intervaloMs = duracionMs / pasos;
@@ -331,7 +337,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   // arriba) — se incrementa cada vez que arranca un fundido nuevo (handler
   // "ready" más abajo) o que hace falta cancelar el que estuviera en
   // curso (handler "pause" más abajo, por si el usuario pausa a mitad de
-  // los ~50ms del fundido). El fundido en curso compara su propio token
+  // los ~650ms del fundido). El fundido en curso compara su propio token
   // contra este ref en cada paso: si no coinciden más, deja de tocar el
   // volumen solo.
   const fundidoEntradaTokenRef = useRef(0);
@@ -717,7 +723,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
         // siguiente — por eso se guarda en una const del closure.
         const fuePausaIntencional = pausaIntencionalRef.current;
         pausaIntencionalRef.current = false;
-        // Si esta pausa interrumpió los ~50ms del fundido de entrada (ver
+        // Si esta pausa interrumpió los ~650ms del fundido de entrada (ver
         // iniciarFundidoEntrada), cancelarlo (cambiando el token, nunca
         // sigue subiendo el volumen solo) y dejar el volumen en su valor
         // final — así una reanudación posterior (reanudarConCebado) no
