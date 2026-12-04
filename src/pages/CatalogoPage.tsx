@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Link, useOutletContext, useSearchParams } from "react-router-dom";
 import type { AppShellContext } from "../components/AppShell";
 import CarruselHorizontal from "../components/CarruselHorizontal";
-import { supabase } from "../lib/supabase";
+import { supabase, traerTodasLasFilas } from "../lib/supabase";
 import {
   abrirDescargaDirecta,
   ApiError,
@@ -424,7 +424,10 @@ export default function CatalogoPage() {
     setCargando(true);
     setError(null);
 
-    try {
+    // Arma la consulta filtrada (sin el .range() de la página) — se llama
+    // de nuevo en cada vuelta de traerTodasLasFilas, nunca se reusa un
+    // query builder ya ejecutado.
+    function construirQuery() {
       let query = supabase
         .from("tracks")
         .select(
@@ -450,21 +453,27 @@ export default function CatalogoPage() {
         const desde = new Date(Date.now() - Number(antiguedad) * 86400e3).toISOString();
         query = query.gte("fecha_subida", desde);
       }
+      return query;
+    }
 
-      // Antes estaba en 300 — el catálogo ya superó esa cantidad de
-      // tracks activos, así que los temas más viejos (se ordena por
-      // fecha_subida desc) habían dejado de aparecer en el Catálogo:
-      // no se podían ni buscar ni descargar desde acá, aunque siguieran
-      // existiendo. 5000 da margen de sobra para el crecimiento del
-      // grupo sin volver a toparse con esto.
-      const { data, error } = await query.limit(5000);
-
-      if (error) {
-        setError(mensajeErrorAmigable(error));
-        setTracks([]);
-      } else {
-        setTracks((data ?? []) as unknown as TrackFila[]);
-      }
+    try {
+      // Antes era una sola consulta con `.limit(5000)` — esa cantidad la
+      // pone nuestro código, pero el tope de filas por respuesta lo
+      // impone el proyecto de Supabase (Project Settings > API > Max
+      // Rows, 1000 por default) ANTES de que nuestro .limit() entre en
+      // juego, y si se excede no avisa: devuelve en silencio solo las
+      // primeras ~1000, como si el catálogo tuviera justo esa cantidad.
+      // Con el grupo ya pasado de 1000 tracks activos, eso dejaba afuera
+      // los más viejos otra vez (no se podían buscar, reproducir ni
+      // seleccionar con "Seleccionar todos los resultados") — mismo
+      // problema que ya habíamos resuelto para el conteo por género acá
+      // abajo, pero esta consulta todavía no tenía el arreglo. Paginar
+      // con traerTodasLasFilas junta TODO sin toparse con ningún tope,
+      // por más que el catálogo siga creciendo.
+      const data = await traerTodasLasFilas<TrackFila>((desde, hasta) =>
+        construirQuery().range(desde, hasta),
+      );
+      setTracks(data);
     } catch (e) {
       setError(mensajeErrorAmigable(e));
       setTracks([]);

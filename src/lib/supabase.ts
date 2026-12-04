@@ -30,3 +30,56 @@ export const supabase = createClient(supabaseUrl, supabaseAnonKey, {
 
 /** Base URL del backend propio (FastAPI) — transcodificación, BPM, fingerprint, ZIP. */
 export const API_BASE_URL = import.meta.env.VITE_API_BASE_URL;
+
+/**
+ * Pide TODAS las filas que matchean un filtro, sin toparse con el tope de
+ * filas por respuesta que tiene todo proyecto de Supabase (Project
+ * Settings > API > Max Rows — 1000 por default). Si una sola consulta se
+ * pasa de ese tope, PostgREST NO tira error: devuelve en silencio solo las
+ * primeras `tamanoPagina`, como si el catálogo tuviera justo esa cantidad
+ * — eso fue justo lo que le pasó al Catálogo y a "Catálogo completo" del
+ * panel de admin cuando el grupo creció: el botón "Seleccionar todos los
+ * resultados" se quedó pegado en 1000 para siempre, sin ningún aviso, por
+ * más que el código ya pidiera `.limit(5000)` — ese límite de PostgREST se
+ * aplica ANTES, así que ninguna cantidad de `.limit()` del lado del
+ * cliente lo evita.
+ *
+ * La solución es la misma que ya usa `cargarConteoGeneros` en
+ * CatalogoPage: paginar de a `tamanoPagina` con `.range()` hasta que una
+ * página vuelva con menos filas de las pedidas — así se junta TODO sin
+ * importar cuántas filas haya ni qué tope tenga configurado el proyecto
+ * (ni aunque ese tope cambie en el futuro).
+ *
+ * `construirPagina(desde, hasta)` arma la consulta COMPLETA de esa página
+ * (mismos filtros + orden cada vez, más `.range(desde, hasta)`) — se repite
+ * la construcción en cada vuelta en vez de reusar un query builder ya
+ * ejecutado. El `.order()` de esa consulta tiene que ser siempre el mismo
+ * y por una columna estable (id, fecha_subida, etc.): sin un orden fijo,
+ * Postgres no garantiza que dos páginas consecutivas no se salteen o
+ * repitan filas.
+ */
+export async function traerTodasLasFilas<T>(
+  // El tipo de `data` queda deliberadamente laxo (no T[] | null): el
+  // query builder de supabase-js infiere su propio tipo a partir del
+  // string de `.select()` (ver el comentario sobre esto más arriba en
+  // este archivo) — nunca calza con los tipos a mano de ./types.ts para
+  // selects con tablas embebidas (generos(nombre), perfiles(...), etc. le
+  // salen como array aunque sean relaciones de uno solo). El cast a T[]
+  // de más abajo es el mismo que ya se hacía en cada llamada antes de
+  // este helper (`as unknown as TrackFila[]`), ahora centralizado acá.
+  construirPagina: (desde: number, hasta: number) => PromiseLike<{ data: unknown; error: unknown }>,
+  tamanoPagina = 1000,
+): Promise<T[]> {
+  const resultado: T[] = [];
+  let desde = 0;
+  for (;;) {
+    const { data, error } = await construirPagina(desde, desde + tamanoPagina - 1);
+    if (error) throw error;
+    const pagina = (data ?? []) as T[];
+    if (pagina.length === 0) break;
+    resultado.push(...pagina);
+    if (pagina.length < tamanoPagina) break;
+    desde += tamanoPagina;
+  }
+  return resultado;
+}

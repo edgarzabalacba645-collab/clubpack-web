@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { supabase } from "../lib/supabase";
+import { supabase, traerTodasLasFilas } from "../lib/supabase";
 import { descargarVariosComoZip, descargarPlaylistZip, ApiError } from "../lib/api";
 import { formatearFecha, mensajeErrorAmigable } from "../lib/format";
 import { ordenarGenerosAlfabetico, type Genero } from "../lib/types";
@@ -139,18 +139,22 @@ export default function PlaylistsPage() {
     setAviso(null);
     setError(null);
     try {
-      let query = supabase
-        .from("tracks")
-        .select("id")
-        .eq("estado", "activo")
-        .limit(1000);
-      if (generoGenId) query = query.eq("genero_id", generoGenId);
-      if (bpmMinGen) query = query.gte("bpm", Number(bpmMinGen));
-      if (bpmMaxGen) query = query.lte("bpm", Number(bpmMaxGen));
-
-      const { data: candidatos, error: errBusqueda } = await query;
-      if (errBusqueda) throw errBusqueda;
-      if (!candidatos || candidatos.length === 0) {
+      // Paginado con traerTodasLasFilas (ver lib/supabase.ts) en vez de un
+      // solo `.limit(1000)` — con un género/rango de BPM que matchee más
+      // de 1000 temas, esa sola consulta se topaba en silencio con el
+      // tope de filas por respuesta de Supabase y la playlist generada
+      // salía siempre de ese primer puñado de candidatos (ni random de
+      // verdad sobre TODO lo que matchea). El `.order("id")` es solo para
+      // que la paginación sea estable entre vueltas — el orden en sí no
+      // importa, total se mezcla (mezclar) antes de elegir.
+      const candidatos = await traerTodasLasFilas<{ id: string }>((desde, hasta) => {
+        let query = supabase.from("tracks").select("id").eq("estado", "activo").order("id");
+        if (generoGenId) query = query.eq("genero_id", generoGenId);
+        if (bpmMinGen) query = query.gte("bpm", Number(bpmMinGen));
+        if (bpmMaxGen) query = query.lte("bpm", Number(bpmMaxGen));
+        return query.range(desde, hasta);
+      });
+      if (candidatos.length === 0) {
         setAviso("No hay tracks que coincidan con esos filtros.");
         return;
       }
@@ -210,21 +214,30 @@ export default function PlaylistsPage() {
       setPlaylists(lista);
 
       if (lista.length > 0) {
-        const { data: itemsData, error: errItems } = await supabase
-          .from("playlist_tracks")
-          .select(`playlist_id, orden, tracks(${SELECT_TRACK_RESUMEN})`)
-          .in(
-            "playlist_id",
-            lista.map((p) => p.id),
-          )
-          .order("orden");
-        if (errItems) throw errItems;
-
-        const agrupado: Record<string, TrackResumen[]> = {};
-        for (const fila of (itemsData ?? []) as unknown as {
+        // Paginado con traerTodasLasFilas: esto junta los tracks de TODAS
+        // las playlists en una sola consulta (ver el .in() de abajo), así
+        // que el total de filas crece con la cantidad de playlists Y de
+        // temas por playlist — exactamente el mismo riesgo de toparse en
+        // silencio con el tope de filas de Supabase que ya tenía
+        // CatalogoPage (ver lib/supabase.ts). El orden compuesto
+        // (playlist_id, orden) es solo para que la paginación sea
+        // estable entre vueltas.
+        const idsPlaylists = lista.map((p) => p.id);
+        const itemsData = await traerTodasLasFilas<{
           playlist_id: string;
           tracks: TrackResumen | null;
-        }[]) {
+        }>((desde, hasta) =>
+          supabase
+            .from("playlist_tracks")
+            .select(`playlist_id, orden, tracks(${SELECT_TRACK_RESUMEN})`)
+            .in("playlist_id", idsPlaylists)
+            .order("playlist_id")
+            .order("orden")
+            .range(desde, hasta),
+        );
+
+        const agrupado: Record<string, TrackResumen[]> = {};
+        for (const fila of itemsData) {
           if (!fila.tracks) continue;
           (agrupado[fila.playlist_id] ??= []).push(fila.tracks);
         }

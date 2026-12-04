@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useAuth } from "../lib/auth";
-import { supabase } from "../lib/supabase";
+import { supabase, traerTodasLasFilas } from "../lib/supabase";
 import {
   ApiError,
   borrarTrackAdmin,
@@ -1109,16 +1109,22 @@ function CatalogoCompletoTab() {
       setCargando(true);
       setError(null);
       try {
-        const { data, error } = await supabase
-          .from("tracks")
-          .select("id, titulo, remixer, genero, bpm, estado, fecha_subida, subido_por, perfiles!tracks_subido_por_fkey(nombre_dj, email)")
-          .order("fecha_subida", { ascending: false })
-          // Mismo motivo que en el límite del Catálogo (ver CatalogoPage):
-          // con el crecimiento del catálogo, un tope bajo termina
-          // ocultando los tracks más viejos de este panel también.
-          .limit(5000);
-        if (error) throw error;
-        setTracks((data ?? []) as unknown as TrackCompleto[]);
+        // Paginado con traerTodasLasFilas en vez de un solo `.limit(5000)`
+        // — ese límite lo pone nuestro código, pero el tope de filas por
+        // respuesta de Supabase (Project Settings > API > Max Rows, 1000
+        // por default) actúa antes y en silencio: por más que pidamos
+        // 5000, si el proyecto sigue en 1000 esta consulta igual
+        // devolvía solo los primeros 1000 tracks, sin avisar — mismo
+        // problema que CatalogoPage, ver traerTodasLasFilas en
+        // lib/supabase.ts.
+        const data = await traerTodasLasFilas<TrackCompleto>((desde, hasta) =>
+          supabase
+            .from("tracks")
+            .select("id, titulo, remixer, genero, bpm, estado, fecha_subida, subido_por, perfiles!tracks_subido_por_fkey(nombre_dj, email)")
+            .order("fecha_subida", { ascending: false })
+            .range(desde, hasta),
+        );
+        setTracks(data);
       } catch (e) {
         setError(mensajeErrorAmigable(e));
       } finally {
