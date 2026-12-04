@@ -18,6 +18,7 @@ import SinConexionPage from "./pages/SinConexionPage";
 import { ContactoPage, PrivacidadPage, TerminosPage } from "./pages/LegalPages";
 import AppShell from "./components/AppShell";
 import { RutaProtegida, RutaAdmin } from "./components/ProtectedRoute";
+import AvisoSalirConAtras from "./components/AvisoSalirConAtras";
 import { PlayerProvider } from "./lib/player";
 import { SubidaProvider } from "./lib/subida";
 import { CargaMasivaProvider } from "./lib/cargaMasiva";
@@ -94,6 +95,7 @@ export default function App() {
 
   return (
     <BrowserRouter>
+      <AvisoSalirConAtras />
       <Routes>
         <Route path="/" element={<LoginPage />} />
 
