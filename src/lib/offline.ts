@@ -188,6 +188,22 @@ export async function listarIdsManualOffline(): Promise<Set<string>> {
   return new Set(items.filter((it) => it.origenes.includes("manual")).map((it) => it.meta.id));
 }
 
+/** Ids que tienen guardado el origen de ESTA playlist puntual
+ * ("playlist:<id>") — para pintar el ícono de "sin conexión" de cada
+ * tema dentro de una playlist desplegada (PlaylistsPage), reflejando
+ * de dónde está guardado CADA tema de verdad (no solo "a mano": si la
+ * playlist entera se bajó, sus temas también deberían verse guardados,
+ * aunque nadie haya tocado el ícono suelto de ninguno). A diferencia
+ * de playlistGuardadaOffline (que contesta "¿TODA la playlist está?"
+ * para el botón grande), esto es por tema — útil también si se agregó
+ * un tema nuevo a una playlist ya bajada y todavía no se volvió a
+ * bajar: ese quedaría sin pintar, el resto sí, reflejando la realidad. */
+export async function listarIdsConOrigenPlaylist(playlistId: string): Promise<Set<string>> {
+  const items = await listarGuardados();
+  const origen = `playlist:${playlistId}`;
+  return new Set(items.filter((it) => it.origenes.includes(origen)).map((it) => it.meta.id));
+}
+
 /** ¿Toda la playlist está guardada offline? Para el botón de PlaylistsPage. */
 export async function playlistGuardadaOffline(playlistId: string, trackIds: string[]): Promise<boolean> {
   if (trackIds.length === 0) return false;

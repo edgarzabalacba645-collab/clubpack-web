@@ -7,6 +7,7 @@ import { useAuth, tieneAccesoActivo, esLicenciaDj, MENSAJE_SIN_ACCESO_ACTIVO } f
 import { usePlayer } from "../lib/player";
 import {
   guardarOfflinePlaylist,
+  listarIdsConOrigenPlaylist,
   obtenerUrlReproduccion,
   onCambioOffline,
   playlistGuardadaOffline,
@@ -14,6 +15,7 @@ import {
 } from "../lib/offline";
 import { SELECT_TRACK_RESUMEN, type TrackResumen } from "../lib/tracks";
 import { useAccionesLista } from "../lib/escucha";
+import type { AccionesFila } from "../components/ListaTracks";
 import CaratulaPlaylist from "../components/CaratulaPlaylist";
 import ListaTracks from "../components/ListaTracks";
 import AvisoSuscripcionModal from "../components/AvisoSuscripcionModal";
@@ -66,7 +68,41 @@ export default function PlaylistsPage() {
   // nada más (como acá solo una puede estar desplegada a la vez, alcanza
   // con un solo useAccionesLista a nivel de página).
   const tracksDeLaExpandida = expandidaId ? (tracksPorPlaylist[expandidaId] ?? []) : [];
-  const { acciones: accionesTracks, escucha } = useAccionesLista(tracksDeLaExpandida);
+  const { acciones: accionesTracksBase, escucha } = useAccionesLista(tracksDeLaExpandida);
+
+  // El ícono de "sin conexión" de cada tema, DENTRO de la playlist
+  // desplegada, se repisa para contar también el origen de ESTA
+  // playlist — no solo lo guardado "a mano" (ver el comentario de
+  // esGuardadoManual en lib/offline.ts: a propósito el ícono normal del
+  // Catálogo/Favoritos/etc. no cuenta el origen de playlist, para no
+  // confundir "esto lo elegí yo" con "esto vino de bajar una lista
+  // entera" EN ESOS contextos). Acá, mirando justamente el contenido de
+  // la playlist que se bajó, pasa lo contrario: si no se pinta, parece
+  // que el guardado no funcionó. Edgar lo notó con una playlist
+  // bajada entera ("Guardada sin conexión" arriba) cuyos temas seguían
+  // con el ícono apagado.
+  const [idsConOrigenPorPlaylist, setIdsConOrigenPorPlaylist] = useState<Record<string, Set<string>>>({});
+  useEffect(() => {
+    if (!expandidaId) return;
+    let cancelado = false;
+    const cargar = () => {
+      void listarIdsConOrigenPlaylist(expandidaId).then((ids) => {
+        if (!cancelado) setIdsConOrigenPorPlaylist((prev) => ({ ...prev, [expandidaId]: ids }));
+      });
+    };
+    cargar();
+    const quitarListener = onCambioOffline(cargar);
+    return () => {
+      cancelado = true;
+      quitarListener();
+    };
+  }, [expandidaId]);
+  const idsConOrigenExpandida = expandidaId ? (idsConOrigenPorPlaylist[expandidaId] ?? new Set<string>()) : new Set<string>();
+
+  const accionesTracks: AccionesFila = {
+    ...accionesTracksBase,
+    esOffline: (id) => accionesTracksBase.esOffline(id) || idsConOrigenExpandida.has(id),
+  };
 
   // Qué playlists están guardadas offline (cifrado, para escuchar sin
   // conexión — ver lib/offline.ts): todos sus temas con el origen
