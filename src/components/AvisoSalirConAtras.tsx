@@ -33,13 +33,19 @@ import { useEffect, useRef, useState } from "react";
  * hasta que el usuario responde:
  *   - "No, quedarme": cierra el modal nomás — ya quedó repuesto el
  *     resguardo, así que el próximo toque de atrás vuelve a preguntar.
- *   - "Sí, cerrar": deja pasar un "atrás" real (sin reponer nada) para
- *     avanzar hacia el fondo de verdad del historial. OJO: una página
- *     web no tiene forma de forzar el cierre de la ventana/app desde
- *     JavaScript si no fue ella quien la abrió (por seguridad del
- *     navegador) — así que esto hace lo más parecido posible, pero en
- *     algunos casos puede hacer falta un toque de atrás más (ya sin
- *     ningún aviso de por medio) para que efectivamente se cierre.
+ *   - "Sí, cerrar": vacía TODO el historial que se haya ido acumulando
+ *     de navegar dentro de la app (no solo la entrada de resguardo),
+ *     con una tanda de "atrás" reales uno atrás del otro hasta que no
+ *     quede ninguno más. LIMITACIÓN DE LA PLATAFORMA, no de esta app:
+ *     una página web no tiene ninguna forma de forzar el cierre de la
+ *     ventana/app desde JavaScript si no fue ella quien la abrió (por
+ *     seguridad del navegador) — y como PLAYLIST es una PWA instalada
+ *     "a secas" (sin empaquetado nativo tipo TWA/Capacitor), esto vale
+ *     también acá. Lo más parecido que se puede hacer sin eso es dejar
+ *     a la app ya parada en el fondo real del historial apenas se
+ *     confirma — así, de ahí en más, CUALQUIER toque de atrás más
+ *     (incluso sin querer) cierra la app de una, sin volver a mostrar
+ *     ningún aviso en el medio.
  *
  * Es deliberadamente GLOBAL (vale para toda la app, no distingue en qué
  * pantalla estás ni si hay un tema sonando — Edgar pidió, directamente,
@@ -89,12 +95,60 @@ export default function AvisoSalirConAtras() {
 
   function cerrarDeVerdad() {
     setConfirmando(false);
-    saliendoConfirmadoRef.current = true;
-    // Intento directo (funciona en algunos navegadores/shells cuando la
-    // ventana se abrió como PWA instalada) — si no hace nada, no pasa
-    // nada malo, seguimos con el camino de abajo.
+    // Intento directo (solo funciona si esta ventana la abrió un script
+    // — no es el caso de una PWA instalada, pero no hace daño probar).
     window.close();
-    window.history.back();
+    vaciarHistorialYsalir();
+  }
+
+  /**
+   * Hace "atrás" real, uno atrás del otro, hasta vaciar TODO lo que se
+   * haya acumulado en el historial (no solo la entrada de resguardo) —
+   * en vez de un único salto grande con `history.go(-N)`, que en los
+   * navegadores no tiene un comportamiento garantizado al pasarse de
+   * rango (puede no hacer nada). Cada paso es un `history.back()` común
+   * y silencioso: se nota, si acaso, como un parpadeo rapidísimo por
+   * pantallas anteriores, nunca como que la app "se re-abre".
+   *
+   * Cada paso vuelve a marcar `saliendoConfirmadoRef` en true JUSTO
+   * antes de disparar el "atrás", para que el listener de más arriba
+   * (que escucha TODOS los popstate, incluidos estos) lo siga ignorando
+   * paso a paso, en vez de volver a mostrar el aviso a mitad de camino.
+   *
+   * Para saber cuándo ya no queda más para atrás: si un paso no dispara
+   * ningún popstate en un ratito, es que `history.back()` no tenía nada
+   * que hacer — ahí paramos. `TOPE` es solo un resguardo de seguridad
+   * para nunca quedar en un loop infinito por algún caso raro.
+   */
+  function vaciarHistorialYsalir() {
+    let intentos = 0;
+    const TOPE = 50;
+
+    function siguientePaso() {
+      intentos += 1;
+      if (intentos > TOPE) return;
+
+      let avanzo = false;
+      function alAvanzar() {
+        avanzo = true;
+        window.removeEventListener("popstate", alAvanzar);
+        setTimeout(siguientePaso, 0);
+      }
+      window.addEventListener("popstate", alAvanzar);
+
+      saliendoConfirmadoRef.current = true;
+      window.history.back();
+
+      setTimeout(() => {
+        if (!avanzo) {
+          // No hubo popstate: no quedaba más historial para atrás — ya
+          // estamos en el fondo de verdad, dejamos de intentar.
+          window.removeEventListener("popstate", alAvanzar);
+        }
+      }, 200);
+    }
+
+    siguientePaso();
   }
 
   if (!confirmando) return null;
