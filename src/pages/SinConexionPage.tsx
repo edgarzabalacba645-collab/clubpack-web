@@ -9,7 +9,7 @@ import {
   onCambioOffline,
   type ItemOffline,
 } from "../lib/offline";
-import type { TrackResumen } from "../lib/tracks";
+import { mezclar, type TrackResumen } from "../lib/tracks";
 import { useAccionesLista } from "../lib/escucha";
 import { useAuth, esLicenciaDj } from "../lib/auth";
 import { usePlayer } from "../lib/player";
@@ -17,6 +17,14 @@ import { ApiError } from "../lib/api";
 import ListaTracks, { type AccionesFila } from "../components/ListaTracks";
 import CaratulaPlaylist from "../components/CaratulaPlaylist";
 import AvisoSuscripcionModal from "../components/AvisoSuscripcionModal";
+
+function IconoPlay() {
+  return (
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+      <path d="M6 4 L20 12 L6 20 Z" />
+    </svg>
+  );
+}
 
 const PREFIJO_PLAYLIST = "playlist:";
 /** Clave reservada para el grupo de temas guardados a mano (ícono suelto
@@ -95,6 +103,7 @@ export default function SinConexionPage() {
   // en PlaylistsPage.
   const [expandidoClave, setExpandidoClave] = useState<string | null>(null);
   const [reproduciendoClave, setReproduciendoClave] = useState<string | null>(null);
+  const [modoReproduccion, setModoReproduccion] = useState<"orden" | "azar">("orden");
   const [avisoReproducir, setAvisoReproducir] = useState<string | null>(null);
 
   useEffect(() => {
@@ -209,12 +218,17 @@ export default function SinConexionPage() {
   // misma que ya usa cada play individual acá): como todo esto YA está
   // guardado offline, nunca pega contra la red, tal cual promete el
   // nombre de la pantalla.
-  async function reproducirGrupo(grupo: GrupoOffline) {
+  // `aleatorio`: mismo mecanismo que en PlaylistsPage — se mezcla
+  // (Fisher-Yates, ver lib/tracks) una sola vez acá, así que la cola
+  // queda fija en ese orden mezclado para toda la escucha.
+  async function reproducirGrupo(grupo: GrupoOffline, aleatorio = false) {
     if (grupo.tracks.length === 0) return;
+    const tracks = aleatorio ? mezclar(grupo.tracks) : grupo.tracks;
     setAvisoReproducir(null);
+    setModoReproduccion(aleatorio ? "azar" : "orden");
     setReproduciendoClave(grupo.clave);
     try {
-      const primero = grupo.tracks[0];
+      const primero = tracks[0];
       const { url, duracion_seg, peaks } = await obtenerUrlReproduccion(primero.id);
       if (!player.modoContinuo) player.toggleModoContinuo();
       player.reproducir(
@@ -229,7 +243,7 @@ export default function SinConexionPage() {
           peaks,
         },
         {
-          cola: grupo.tracks.map((t) => ({
+          cola: tracks.map((t) => ({
             id: t.id,
             titulo: t.titulo,
             artista_original: t.artista_original,
@@ -287,33 +301,50 @@ export default function SinConexionPage() {
             const abierto = expandidoClave === g.clave;
             return (
               <div key={g.clave} className="bg-card rounded-2xl border border-border-soft overflow-hidden">
-                <button
-                  type="button"
-                  onClick={() => setExpandidoClave((actual) => (actual === g.clave ? null : g.clave))}
-                  aria-expanded={abierto}
-                  className="w-full flex items-center gap-3 p-3 text-left appearance-none bg-transparent border-none cursor-pointer"
-                >
-                  <CaratulaPlaylist tracks={g.tracks} nombre={g.nombre} className="w-14 h-14 rounded-lg" />
-                  <div className="min-w-0 flex-1">
-                    <h2 className="font-display font-bold text-base m-0 truncate">{g.nombre}</h2>
-                    <p className="text-xs text-muted mt-0.5 m-0 truncate">
-                      {g.tracks.length} track{g.tracks.length === 1 ? "" : "s"}
-                    </p>
-                  </div>
-                  <svg
-                    width="16"
-                    height="16"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="2"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    className={`shrink-0 text-muted transition-transform ${abierto ? "rotate-180" : ""}`}
+                <div className="w-full flex flex-wrap items-center gap-2 p-3">
+                  <button
+                    type="button"
+                    onClick={() => setExpandidoClave((actual) => (actual === g.clave ? null : g.clave))}
+                    aria-expanded={abierto}
+                    className="flex items-center gap-3 text-left appearance-none bg-transparent border-none cursor-pointer min-w-0 flex-1 basis-[180px]"
                   >
-                    <path d="M6 9l6 6 6-6" />
-                  </svg>
-                </button>
+                    <CaratulaPlaylist tracks={g.tracks} nombre={g.nombre} className="w-12 h-12 rounded-lg shrink-0" />
+                    <div className="min-w-0 flex-1">
+                      <h2 className="font-display font-bold text-base m-0 truncate">{g.nombre}</h2>
+                      <p className="text-xs text-muted mt-0.5 m-0 truncate">
+                        {g.tracks.length} track{g.tracks.length === 1 ? "" : "s"}
+                      </p>
+                    </div>
+                    <svg
+                      width="16"
+                      height="16"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="2"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      className={`shrink-0 text-muted transition-transform ${abierto ? "rotate-180" : ""}`}
+                    >
+                      <path d="M6 9l6 6 6-6" />
+                    </svg>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => reproducirGrupo(g)}
+                    disabled={(reproduciendoClave === g.clave && modoReproduccion === "orden") || g.tracks.length === 0}
+                    aria-label={`Reproducir ${g.nombre}`}
+                    title="Reproducir"
+                    className="shrink-0 p-2 flex items-center justify-center rounded-lg border border-border hover:border-ink transition-colors appearance-none bg-transparent cursor-pointer disabled:opacity-50"
+                  >
+                    {reproduciendoClave === g.clave && modoReproduccion === "orden" ? (
+                      <span className="text-xs px-0.5">…</span>
+                    ) : (
+                      <IconoPlay />
+                    )}
+                  </button>
+                </div>
 
                 {abierto && (
                   <div className="px-4 pb-4 pt-3 flex flex-col gap-3 border-t border-border-soft">
@@ -328,10 +359,18 @@ export default function SinConexionPage() {
                       <button
                         type="button"
                         onClick={() => reproducirGrupo(g)}
-                        disabled={reproduciendoClave === g.clave || g.tracks.length === 0}
+                        disabled={(reproduciendoClave === g.clave && modoReproduccion === "orden") || g.tracks.length === 0}
                         className="text-sm font-semibold bg-accent text-white px-4 py-2 rounded-full appearance-none border-none cursor-pointer disabled:opacity-50"
                       >
-                        {reproduciendoClave === g.clave ? "Cargando…" : "Reproducir"}
+                        {reproduciendoClave === g.clave && modoReproduccion === "orden" ? "Cargando…" : "Reproducir"}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => reproducirGrupo(g, true)}
+                        disabled={(reproduciendoClave === g.clave && modoReproduccion === "azar") || g.tracks.length === 0}
+                        className="text-sm font-semibold bg-transparent text-ink border border-border px-4 py-2 rounded-full appearance-none cursor-pointer disabled:opacity-50"
+                      >
+                        {reproduciendoClave === g.clave && modoReproduccion === "azar" ? "Cargando…" : "Reproducir al azar"}
                       </button>
                     </div>
                   </div>

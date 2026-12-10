@@ -13,7 +13,7 @@ import {
   playlistGuardadaOffline,
   quitarOfflinePlaylist,
 } from "../lib/offline";
-import { SELECT_TRACK_RESUMEN, type TrackResumen } from "../lib/tracks";
+import { SELECT_TRACK_RESUMEN, mezclar, type TrackResumen } from "../lib/tracks";
 import { useAccionesLista } from "../lib/escucha";
 import ListaTracks, { IconoBajar, type AccionesFila } from "../components/ListaTracks";
 import CaratulaPlaylist from "../components/CaratulaPlaylist";
@@ -40,16 +40,6 @@ function IconoLapiz() {
       <path d="m13.5 6.5 4 4" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" />
     </svg>
   );
-}
-
-/** Fisher-Yates — alcanza y sobra para elegir N temas al azar de la lista que matchea los filtros. */
-function mezclar<T>(arr: T[]): T[] {
-  const copia = [...arr];
-  for (let i = copia.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
-    [copia[i], copia[j]] = [copia[j], copia[i]];
-  }
-  return copia;
 }
 
 interface PlaylistFila {

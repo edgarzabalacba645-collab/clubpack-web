@@ -18,6 +18,17 @@ export interface TrackResumen {
 export const SELECT_TRACK_RESUMEN =
   "id, titulo, artista_original, remixer, bpm, key_armonica, duracion_seg, genero_id, generos(nombre), portada_url, fecha_subida, perfiles!tracks_subido_por_fkey(nombre_dj, email)";
 
+/** Fisher-Yates — para elegir temas al azar (generar playlists) o
+ *  reproducir una lista guardada "en otro orden que no sea el guardado". */
+export function mezclar<T>(arr: T[]): T[] {
+  const copia = [...arr];
+  for (let i = copia.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [copia[i], copia[j]] = [copia[j], copia[i]];
+  }
+  return copia;
+}
+
 /** "Hoy", "Ayer" o dd/mm/yyyy — para agrupar listas por día. */
 export function rotuloDia(iso: string | null): string {
   if (!iso) return "Sin fecha";
