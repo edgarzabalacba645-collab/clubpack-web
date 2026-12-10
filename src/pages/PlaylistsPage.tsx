@@ -42,6 +42,21 @@ function IconoLapiz() {
   );
 }
 
+function IconoTacho() {
+  return (
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <path
+        d="M4 7h16M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2m-9 0 1 13a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1l1-13"
+        stroke="currentColor"
+        strokeWidth="1.7"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      <path d="M10 11v6M14 11v6" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" />
+    </svg>
+  );
+}
+
 interface PlaylistFila {
   id: string;
   nombre: string;
@@ -663,6 +678,22 @@ export default function PlaylistsPage() {
                       className="shrink-0 p-2 flex items-center justify-center rounded-lg border border-border hover:border-ink transition-colors appearance-none bg-transparent cursor-pointer"
                     >
                       <IconoLapiz />
+                    </button>
+                  )}
+
+                  {esDueno && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setExpandidaId(p.id);
+                        setRenombrandoId(null);
+                        setConfirmandoBorrarId(p.id);
+                      }}
+                      aria-label={`Borrar ${p.nombre}`}
+                      title="Borrar"
+                      className="shrink-0 p-2 flex items-center justify-center rounded-lg border border-border hover:border-accent hover:text-accent transition-colors appearance-none bg-transparent cursor-pointer"
+                    >
+                      <IconoTacho />
                     </button>
                   )}
                 </div>
