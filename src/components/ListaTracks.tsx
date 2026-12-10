@@ -7,7 +7,7 @@ import BotonReproducir from "./BotonReproducir";
 import MenuContextualTrack from "./MenuContextualTrack";
 import Portada from "./Portada";
 
-function IconoBajar() {
+export function IconoBajar() {
   return (
     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
       <path d="M12 4v11.5" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />

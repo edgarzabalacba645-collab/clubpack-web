@@ -15,10 +15,32 @@ import {
 } from "../lib/offline";
 import { SELECT_TRACK_RESUMEN, type TrackResumen } from "../lib/tracks";
 import { useAccionesLista } from "../lib/escucha";
-import type { AccionesFila } from "../components/ListaTracks";
+import ListaTracks, { IconoBajar, type AccionesFila } from "../components/ListaTracks";
 import CaratulaPlaylist from "../components/CaratulaPlaylist";
-import ListaTracks from "../components/ListaTracks";
+import BotonOffline from "../components/BotonOffline";
 import AvisoSuscripcionModal from "../components/AvisoSuscripcionModal";
+
+function IconoPlay() {
+  return (
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+      <path d="M6 4 L20 12 L6 20 Z" />
+    </svg>
+  );
+}
+
+function IconoLapiz() {
+  return (
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <path
+        d="M4 20h4l10.5-10.5a2 2 0 0 0 0-2.83l-1.17-1.17a2 2 0 0 0-2.83 0L4 16v4Z"
+        stroke="currentColor"
+        strokeWidth="1.7"
+        strokeLinejoin="round"
+      />
+      <path d="m13.5 6.5 4 4" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" />
+    </svg>
+  );
+}
 
 /** Fisher-Yates — alcanza y sobra para elegir N temas al azar de la lista que matchea los filtros. */
 function mezclar<T>(arr: T[]): T[] {
@@ -52,6 +74,7 @@ export default function PlaylistsPage() {
   const [descargandoId, setDescargandoId] = useState<string | null>(null);
   const [progresoZip, setProgresoZip] = useState<{ hechos: number; total: number } | null>(null);
   const [reproduciendoId, setReproduciendoId] = useState<string | null>(null);
+  const [modoReproduccion, setModoReproduccion] = useState<"orden" | "azar">("orden");
   const [confirmandoBorrarId, setConfirmandoBorrarId] = useState<string | null>(null);
   const [borrandoId, setBorrandoId] = useState<string | null>(null);
 
@@ -293,18 +316,25 @@ export default function PlaylistsPage() {
     }
   }
 
-  // Arranca la playlist en el reproductor global, en orden, y prende la
+  // Arranca la playlist en el reproductor global, y prende la
   // reproducción continua si no estaba prendida ya — "reproducir la
   // playlist" implica que siga sola de un tema al siguiente, no que haya
   // que ir tocando play track por track. La cola queda armada con los
-  // tracks de ESTA playlist (en el orden guardado), no con el catálogo
-  // filtrado como en CatalogoPage — mismo mecanismo (ver player.tsx), solo
-  // cambia de dónde sale la lista.
-  async function reproducirPlaylist(playlist: PlaylistFila) {
-    const tracks = tracksPorPlaylist[playlist.id] ?? [];
-    if (tracks.length === 0) return;
+  // tracks de ESTA playlist, no con el catálogo filtrado como en
+  // CatalogoPage — mismo mecanismo (ver player.tsx), solo cambia de
+  // dónde sale la lista.
+  //
+  // `aleatorio`: para escuchar en otro orden que no sea el guardado —
+  // se mezcla (Fisher-Yates, ver `mezclar` más arriba) una sola vez acá,
+  // así que "siguiente"/"anterior" recorren ESE orden mezclado como
+  // cualquier otra cola, sin tocar nada del reproductor en sí.
+  async function reproducirPlaylist(playlist: PlaylistFila, aleatorio = false) {
+    const tracksGuardados = tracksPorPlaylist[playlist.id] ?? [];
+    if (tracksGuardados.length === 0) return;
+    const tracks = aleatorio ? mezclar(tracksGuardados) : tracksGuardados;
 
     setAviso(null);
+    setModoReproduccion(aleatorio ? "azar" : "orden");
     setReproduciendoId(playlist.id);
     try {
       const primero = tracks[0];
@@ -548,45 +578,105 @@ export default function PlaylistsPage() {
             >
               {/* Fila compacta: carátula collage + nombre + metadata — al
                   tocarla se despliega/cierra el contenido completo, como
-                  la lista de playlists de Spotify. Los controles (Reproducir,
-                  Descargar, etc.) solo aparecen al desplegarla: con todos
-                  ahí afuera la metadata (cantidad de tracks) no entraba en
-                  una pantalla de celular. */}
-              <button
-                type="button"
-                onClick={() =>
-                  setExpandidaId((actual) => {
-                    if (actual === p.id) return null;
-                    setConfirmandoBorrarId(null);
-                    setRenombrandoId(null);
-                    return p.id;
-                  })
-                }
-                aria-expanded={abierta}
-                className="w-full flex items-center gap-3 p-3 text-left appearance-none bg-transparent border-none cursor-pointer"
-              >
-                <CaratulaPlaylist tracks={tracks} nombre={p.nombre} className="w-14 h-14 rounded-lg" />
-                <div className="min-w-0 flex-1">
-                  <h2 className="font-display font-bold text-base m-0 truncate">{p.nombre}</h2>
-                  <p className="text-xs text-muted mt-0.5 m-0 truncate">
-                    {p.perfiles?.nombre_dj ?? "—"} · {formatearFecha(p.fecha_creacion)} ·{" "}
-                    {tracks.length} track{tracks.length === 1 ? "" : "s"}
-                  </p>
-                </div>
-                <svg
-                  width="16"
-                  height="16"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  className={`shrink-0 text-muted transition-transform ${abierta ? "rotate-180" : ""}`}
+                  la lista de playlists de Spotify. El contenido de los
+                  temas en sí (y Borrar) siguen necesitando desplegarla,
+                  pero Edgar pidió poder reproducir, guardar sin conexión,
+                  bajar y renombrar SIN tener que entrar — así que esas
+                  cuatro viven acá al lado del nombre, fuera del botón de
+                  desplegar (si no, quedarían "botón adentro de botón"). */}
+              <div className="w-full flex flex-wrap items-center gap-2 p-3">
+                <button
+                  type="button"
+                  onClick={() =>
+                    setExpandidaId((actual) => {
+                      if (actual === p.id) return null;
+                      setConfirmandoBorrarId(null);
+                      setRenombrandoId(null);
+                      return p.id;
+                    })
+                  }
+                  aria-expanded={abierta}
+                  className="flex items-center gap-3 text-left appearance-none bg-transparent border-none cursor-pointer min-w-0 flex-1 basis-[180px]"
                 >
-                  <path d="M6 9l6 6 6-6" />
-                </svg>
-              </button>
+                  <CaratulaPlaylist tracks={tracks} nombre={p.nombre} className="w-12 h-12 rounded-lg shrink-0" />
+                  <div className="min-w-0 flex-1">
+                    <h2 className="font-display font-bold text-base m-0 truncate">{p.nombre}</h2>
+                    <p className="text-xs text-muted mt-0.5 m-0 truncate">
+                      {p.perfiles?.nombre_dj ?? "—"} · {formatearFecha(p.fecha_creacion)} ·{" "}
+                      {tracks.length} track{tracks.length === 1 ? "" : "s"}
+                    </p>
+                  </div>
+                  <svg
+                    width="16"
+                    height="16"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    className={`shrink-0 text-muted transition-transform ${abierta ? "rotate-180" : ""}`}
+                  >
+                    <path d="M6 9l6 6 6-6" />
+                  </svg>
+                </button>
+
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => reproducirPlaylist(p)}
+                    disabled={(reproduciendoId === p.id && modoReproduccion === "orden") || tracks.length === 0}
+                    aria-label={`Reproducir ${p.nombre}`}
+                    title="Reproducir"
+                    className="shrink-0 p-2 flex items-center justify-center rounded-lg border border-border hover:border-ink transition-colors appearance-none bg-transparent cursor-pointer disabled:opacity-50"
+                  >
+                    {reproduciendoId === p.id && modoReproduccion === "orden" ? (
+                      <span className="text-xs px-0.5">…</span>
+                    ) : (
+                      <IconoPlay />
+                    )}
+                  </button>
+
+                  <BotonOffline
+                    guardado={offlinePorPlaylist[p.id] ?? false}
+                    cargando={guardandoOfflineId === p.id}
+                    onClick={() => void toggleOfflinePlaylist(p)}
+                  />
+
+                  {/* Licencia Simple no descarga (sql/019_tipo_licencia.sql)
+                      — puede reproducir/guardar sin conexión igual, solo
+                      se le esconde este ícono. */}
+                  {esLicenciaDj(perfil) && (
+                    <button
+                      type="button"
+                      onClick={() => handleDescargarZip(p)}
+                      disabled={descargandoId === p.id || tracks.length === 0}
+                      aria-label={`Descargar ${p.nombre}`}
+                      title="Descargar playlist completa"
+                      className="shrink-0 p-2 flex items-center justify-center rounded-lg border border-border hover:border-ink transition-colors appearance-none bg-transparent cursor-pointer disabled:opacity-50"
+                    >
+                      {descargandoId === p.id ? <span className="text-xs px-0.5">…</span> : <IconoBajar />}
+                    </button>
+                  )}
+
+                  {esDueno && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setExpandidaId(p.id);
+                        setConfirmandoBorrarId(null);
+                        setNombreEditado(p.nombre);
+                        setRenombrandoId(p.id);
+                      }}
+                      aria-label={`Renombrar ${p.nombre}`}
+                      title="Renombrar"
+                      className="shrink-0 p-2 flex items-center justify-center rounded-lg border border-border hover:border-ink transition-colors appearance-none bg-transparent cursor-pointer"
+                    >
+                      <IconoLapiz />
+                    </button>
+                  )}
+                </div>
+              </div>
 
               {abierta && (
                 <div className="px-4 pb-4 pt-3 flex flex-col gap-3 border-t border-border-soft">
@@ -606,10 +696,22 @@ export default function PlaylistsPage() {
                     <button
                       type="button"
                       onClick={() => reproducirPlaylist(p)}
-                      disabled={reproduciendoId === p.id || tracks.length === 0}
+                      disabled={(reproduciendoId === p.id && modoReproduccion === "orden") || tracks.length === 0}
                       className="text-sm font-semibold bg-accent text-white px-4 py-2 rounded-full appearance-none border-none cursor-pointer disabled:opacity-50"
                     >
-                      {reproduciendoId === p.id ? "Cargando…" : "Reproducir"}
+                      {reproduciendoId === p.id && modoReproduccion === "orden" ? "Cargando…" : "Reproducir"}
+                    </button>
+                    {/* Orden guardado vs. al azar: pidió explícitamente poder
+                        escuchar "en otro orden que no sea el que se guardó" —
+                        se mezcla una sola vez al arrancar (ver `mezclar` y
+                        `reproducirPlaylist`), no reordena nada en la base. */}
+                    <button
+                      type="button"
+                      onClick={() => reproducirPlaylist(p, true)}
+                      disabled={(reproduciendoId === p.id && modoReproduccion === "azar") || tracks.length === 0}
+                      className="text-sm font-semibold bg-transparent text-ink border border-border px-4 py-2 rounded-full appearance-none cursor-pointer disabled:opacity-50"
+                    >
+                      {reproduciendoId === p.id && modoReproduccion === "azar" ? "Cargando…" : "Reproducir al azar"}
                     </button>
                     {/* Licencia Simple no descarga (sql/019_tipo_licencia.sql)
                         — puede reproducir la playlist igual, solo se le
