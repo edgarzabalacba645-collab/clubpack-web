@@ -55,6 +55,11 @@ export default function PlaylistsPage() {
   const [confirmandoBorrarId, setConfirmandoBorrarId] = useState<string | null>(null);
   const [borrandoId, setBorrandoId] = useState<string | null>(null);
 
+  // Renombrar playlist — mismo patrón de toggle que Borrar (ver más abajo).
+  const [renombrandoId, setRenombrandoId] = useState<string | null>(null);
+  const [nombreEditado, setNombreEditado] = useState("");
+  const [guardandoNombreId, setGuardandoNombreId] = useState<string | null>(null);
+
   // Qué playlist está desplegada ahora mismo (menú compacto, estilo
   // Spotify: se ve la lista de nombres y al entrar en uno se despliega su
   // contenido completo — ver el render más abajo). Solo una a la vez.
@@ -384,6 +389,33 @@ export default function PlaylistsPage() {
     }
   }
 
+  // Permitido por RLS para el dueño de la playlist (o admin) — ver
+  // "editar_playlist_propia_o_admin" en sql/002_mejoras.sql, ya existía
+  // desde el vamos, solo faltaba el botón en la UI.
+  async function handleRenombrar(playlist: PlaylistFila) {
+    const nuevoNombre = nombreEditado.trim();
+    if (!nuevoNombre) {
+      setAviso("El nombre no puede quedar vacío.");
+      return;
+    }
+    if (nuevoNombre === playlist.nombre) {
+      setRenombrandoId(null);
+      return;
+    }
+    setGuardandoNombreId(playlist.id);
+    setAviso(null);
+    try {
+      const { error } = await supabase.from("playlists").update({ nombre: nuevoNombre }).eq("id", playlist.id);
+      if (error) throw error;
+      setPlaylists((prev) => prev.map((p) => (p.id === playlist.id ? { ...p, nombre: nuevoNombre } : p)));
+      setRenombrandoId(null);
+    } catch (e) {
+      setAviso(mensajeErrorAmigable(e));
+    } finally {
+      setGuardandoNombreId(null);
+    }
+  }
+
   async function handleBorrar(playlist: PlaylistFila) {
     setBorrandoId(playlist.id);
     setAviso(null);
@@ -526,6 +558,7 @@ export default function PlaylistsPage() {
                   setExpandidaId((actual) => {
                     if (actual === p.id) return null;
                     setConfirmandoBorrarId(null);
+                    setRenombrandoId(null);
                     return p.id;
                   })
                 }
@@ -615,7 +648,54 @@ export default function PlaylistsPage() {
                           : "Guardar sin conexión"}
                     </button>
 
-                    {esDueno && confirmandoBorrarId !== p.id && (
+                    {esDueno && renombrandoId !== p.id && confirmandoBorrarId !== p.id && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setNombreEditado(p.nombre);
+                          setRenombrandoId(p.id);
+                        }}
+                        className="text-sm font-semibold text-muted hover:text-ink appearance-none bg-transparent border-none cursor-pointer"
+                      >
+                        Renombrar
+                      </button>
+                    )}
+
+                    {esDueno && renombrandoId === p.id && (
+                      <div className="flex items-center gap-2 w-full">
+                        <input
+                          type="text"
+                          value={nombreEditado}
+                          onChange={(e) => setNombreEditado(e.target.value)}
+                          autoFocus
+                          maxLength={120}
+                          disabled={guardandoNombreId === p.id}
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter") void handleRenombrar(p);
+                            if (e.key === "Escape") setRenombrandoId(null);
+                          }}
+                          className="flex-1 min-w-[160px] px-3 py-2 rounded-lg border border-border text-sm bg-cream-soft disabled:opacity-60"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => void handleRenombrar(p)}
+                          disabled={guardandoNombreId === p.id}
+                          className="text-sm font-semibold text-accent appearance-none bg-transparent border-none cursor-pointer disabled:opacity-50"
+                        >
+                          {guardandoNombreId === p.id ? "Guardando…" : "Guardar"}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setRenombrandoId(null)}
+                          disabled={guardandoNombreId === p.id}
+                          className="text-sm text-muted hover:text-ink appearance-none bg-transparent border-none cursor-pointer"
+                        >
+                          Cancelar
+                        </button>
+                      </div>
+                    )}
+
+                    {esDueno && renombrandoId !== p.id && confirmandoBorrarId !== p.id && (
                       <button
                         type="button"
                         onClick={() => setConfirmandoBorrarId(p.id)}
