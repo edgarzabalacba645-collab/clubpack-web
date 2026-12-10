@@ -169,7 +169,7 @@ export default function LoginPage() {
         {/* Left: pitch — texto fijo claro: va siempre sobre la foto+velo de arriba, en los dos modos */}
         <div className="relative flex-[999_1_480px] min-w-0 flex flex-col gap-7 pt-3">
           <div className="inline-flex self-start items-center gap-2 px-3.5 py-1.5 rounded-full bg-accent-lime text-ink-fixed text-[13px] font-semibold tracking-[0.2px]">
-            Hecho en Argentina
+            Catálogo privado
           </div>
 
           <h1 className="font-display font-extrabold text-[56px] leading-[1.04] tracking-[-1.5px] m-0 text-white">
@@ -193,7 +193,7 @@ export default function LoginPage() {
             />
             <Feature
               icon={<IconCheck />}
-              title="100% remixes argentinos"
+              title="Originales y remixes"
               subtitle="Solo versiones hechas acá — nada de bajar de cualquier lado."
               clara
             />
