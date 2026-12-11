@@ -56,17 +56,41 @@ export interface ItemOffline {
   origenes: string[];
 }
 
+// Una sola conexión a IndexedDB para toda la app, reusada en cada
+// llamada. Antes cada función abría una conexión nueva y nunca la
+// cerraba — en reproducción continua eso sumaba 1-2 conexiones colgadas
+// por tema (la precarga del siguiente + la reproducción), más las de los
+// íconos de cada pantalla, todas vivas hasta cerrar la app.
+let conexionDB: Promise<IDBDatabase> | null = null;
+
 function abrirDB(): Promise<IDBDatabase> {
-  return new Promise((resolve, reject) => {
+  if (conexionDB) return conexionDB;
+  conexionDB = new Promise((resolve, reject) => {
     const req = indexedDB.open(DB_NOMBRE, DB_VERSION);
     req.onupgradeneeded = () => {
       const db = req.result;
       if (!db.objectStoreNames.contains(STORE_CLAVE)) db.createObjectStore(STORE_CLAVE);
       if (!db.objectStoreNames.contains(STORE_AUDIOS)) db.createObjectStore(STORE_AUDIOS, { keyPath: "id" });
     };
-    req.onsuccess = () => resolve(req.result);
-    req.onerror = () => reject(req.error);
+    req.onsuccess = () => {
+      const db = req.result;
+      // Si otra pestaña necesita actualizar la base, o el navegador la
+      // cierra por su cuenta, se suelta y la próxima llamada abre otra.
+      db.onversionchange = () => {
+        db.close();
+        conexionDB = null;
+      };
+      db.onclose = () => {
+        conexionDB = null;
+      };
+      resolve(db);
+    };
+    req.onerror = () => {
+      conexionDB = null;
+      reject(req.error);
+    };
   });
+  return conexionDB;
 }
 
 function prom<T>(req: IDBRequest<T>): Promise<T> {
@@ -321,10 +345,22 @@ export async function borrarOfflineDelTodo(id: string): Promise<void> {
   notificar();
 }
 
-// Blob URL del último audio offline reproducido — se libera (revoke) en
-// cuanto se pide el siguiente, para no acumular memoria track tras
-// track en una sesión larga de reproducción continua.
-let ultimoBlobUrl: string | null = null;
+// Blob URLs de audio offline creadas acá y todavía vivas. Ya NO se
+// libera la anterior apenas se pide una nueva (como se hacía antes): la
+// precarga del tema siguiente arranca apenas empieza a sonar el actual,
+// así que eso liberaba justo la URL del tema QUE ESTABA SONANDO. Ahora el
+// reproductor avisa cuándo una URL ya no la usa nadie (ver
+// liberarUrlReproduccion y su uso en lib/player.tsx).
+const blobUrlsVivas = new Set<string>();
+
+/** Libera una URL que devolvió obtenerUrlReproduccion, si era un blob:
+ * local de audio offline. Con una URL firmada normal (o cualquier otra
+ * que no haya creado este archivo) no hace nada. */
+export function liberarUrlReproduccion(url: string | null | undefined): void {
+  if (!url || !blobUrlsVivas.has(url)) return;
+  blobUrlsVivas.delete(url);
+  URL.revokeObjectURL(url);
+}
 
 /**
  * Punto único de resolución de URL para reproducir: si el track está
@@ -332,6 +368,9 @@ let ultimoBlobUrl: string | null = null;
  * devuelve un blob: URL local, SIN pegarle a la red — ahorra datos haya
  * o no haya wifi. Si no está guardado, cae en la resolución normal
  * (misma forma de respuesta que obtenerUrlDescarga).
+ *
+ * Quien recibe un blob: URL de acá es responsable de devolverlo con
+ * liberarUrlReproduccion cuando ya no lo use (el reproductor lo hace solo).
  */
 export async function obtenerUrlReproduccion(
   id: string,
@@ -343,8 +382,7 @@ export async function obtenerUrlReproduccion(
     const datosCifrados = await reg.audioCifrado.arrayBuffer();
     const datos = await crypto.subtle.decrypt({ name: "AES-GCM", iv: reg.iv }, clave, datosCifrados);
     const blobUrl = URL.createObjectURL(new Blob([datos], { type: "audio/mpeg" }));
-    if (ultimoBlobUrl) URL.revokeObjectURL(ultimoBlobUrl);
-    ultimoBlobUrl = blobUrl;
+    blobUrlsVivas.add(blobUrl);
     return { url: blobUrl, duracion_seg: reg.meta.duracion_seg, peaks: reg.peaks };
   }
   const r = await obtenerUrlDescarga(id, false);

@@ -9,6 +9,7 @@ import {
 } from "react";
 import WaveSurfer from "wavesurfer.js";
 import { supabase } from "./supabase";
+import { liberarUrlReproduccion } from "./offline";
 
 // Clave de localStorage para recordar la preferencia de "reproducción
 // continua" (ver modoContinuo más abajo) de un navegador al otro — mismo
@@ -65,8 +66,8 @@ export interface TrackReproduccion extends TrackCola {
 export type EstadoReproduccion = "cargando" | "sonando" | "pausado";
 
 /**
- * 0.2s de silencio digital puro (WAV mono, generado local con ffmpeg —
- * no es un archivo de ningún lado, no tiene licencia que importe).
+ * Audio de silencio digital puro, para sonar en loop mientras haya
+ * reproducción activa.
  *
  * Por qué hace falta: investigando por qué la notificación/controles de
  * la pantalla de bloqueo desaparecen en Android durante reproducción
@@ -74,36 +75,64 @@ export type EstadoReproduccion = "cargando" | "sonando" | "pausado";
  * exacto — la causa es que ANDROID/CHROME CORTA LA SESIÓN DE AUDIO EN
  * SEGUNDO PLANO APENAS SE CAMBIA EL "src" DEL <audio>, que es
  * EXACTAMENTE lo que hacemos en cada cambio de tema (ver ws.load() más
- * abajo) — no importa cuán rápido se reanude después. Ya probamos: (1)
- * que playbackState nunca baje a "none" durante la carga, y (2) instalar
- * la app como PWA — ninguno de los dos alcanza, porque ninguno evita el
- * cambio de src en sí.
+ * abajo). El arreglo documentado (mismo mecanismo que usan varios
+ * reproductores web): mantener un SEGUNDO <audio>, de puro silencio,
+ * sonando en loop todo el tiempo que haya reproducción activa, para que
+ * en el hueco entre temas la pestaña siga teniendo una reproducción en
+ * curso. No le cambiamos el src nunca, así que nunca sufre el corte.
  *
- * El arreglo documentado (mismo mecanismo que usan varios reproductores
- * web): mantener un SEGUNDO <audio>, de puro silencio, sonando en loop
- * todo el tiempo que haya reproducción activa. Al sistema operativo le
- * alcanza con que ALGÚN <audio> de la pestaña esté genuinamente
- * reproduciendo sonido en todo momento para seguir tratando la sesión
- * como legítima — no cambiamos su src nunca, así que nunca sufre el
- * corte. El tema principal (wavesurfer) sigue cambiando de src como
- * siempre, pero ahora eso ya no es el único audio activo de la página.
+ * DURACIÓN: 10 segundos, y NO los 0.2s que tenía antes (arreglo del
+ * cierre de la app entera tras 6-7 temas en el POCO M6 Pro / HyperOS de
+ * Edgar). Chrome clasifica cada <audio> según su duración: los de 5
+ * segundos o menos los trata como un sonido "pasajero" (tipo aviso), no
+ * como música — y una sesión que solo tiene audios pasajeros deja de
+ * ser "controlable": Chrome saca la notificación de reproducción y suelta
+ * el servicio en primer plano que le avisa a Android "esta app está
+ * reproduciendo música, no la mates". Con el silencio de 0.2s, en CADA
+ * cambio de tema (el tema principal deja de existir un instante mientras
+ * cambia de src) lo único que quedaba sonando era ese audio pasajero, así
+ * que la sesión dejaba de contar como música justo ahí. Con el celular
+ * bloqueado, Android no siempre deja volver a levantar ese servicio desde
+ * segundo plano — por eso la notificación desaparecía después de unos
+ * temas y, ya sin esa protección, HyperOS terminaba cerrando la app
+ * entera al rato. Con más de 5s, Chrome lo trata como música y la sesión
+ * sigue siendo controlable (con notificación y servicio) también en el
+ * hueco entre temas.
  *
- * ARREGLADO (investigando el "Pick!!" que reportó Edgar en cada cambio
- * de tema, de siempre, en todos los dispositivos): este WAV embebido
- * estaba TRUNCADO — el header decía "RIFF" de 3278 bytes y un chunk
- * "data" de 3200 bytes, pero el string base64 solo traía 2774 bytes en
- * total (el "data" real quedaba en 2696, 504 bytes de menos). O sea que
- * el propio archivo de "silencio" mentía sobre su tamaño. Ese bache del
- * silencio-de-fondo es justo lo único que se escucha en el hueco entre
- * que termina un tema y arranca el siguiente (ver pausarSilencioTimeoutRef
- * más abajo) — el momento exacto donde Edgar reporta el ruido — así que
- * un WAV mal formado ahí es sospechoso número uno, decodee como decodee
- * cada navegador ese faltante. Se regeneró completo con el mismo
- * ffmpeg/formato (8kHz, mono, 16 bits, 0.2s) y se verificó a mano que el
- * header y los bytes reales coinciden y que son todos cero.
+ * Se arma en el momento (encabezado WAV + ceros: 8kHz, mono, 16 bits) en
+ * vez de embeberlo en base64 — 10s pesarían ~210KB de texto en el bundle;
+ * así ocupa 160KB en memoria una sola vez y nada en la descarga. Todo
+ * ceros, así que el salto del loop no tiene ningún click posible (el
+ * WAV embebido anterior además venía truncado — ver el historial).
  */
-const SILENCIO_DATA_URI =
-  "data:audio/wav;base64,UklGRsYMAABXQVZFZm10IBAAAAABAAEAQB8AAIA+AAACABAATElTVBoAAABJTkZPSVNGVA4AAABMYXZmNjAuMTYuMTAwAGRhdGGADAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=";
+const SILENCIO_SEGUNDOS = 10;
+let urlSilencio: string | null = null;
+
+function obtenerUrlSilencio(): string {
+  if (urlSilencio) return urlSilencio;
+  const sampleRate = 8000;
+  const bytesDatos = sampleRate * SILENCIO_SEGUNDOS * 2; // mono, 16 bits
+  const buf = new ArrayBuffer(44 + bytesDatos); // el resto queda en cero = silencio
+  const v = new DataView(buf);
+  const texto = (pos: number, t: string) => {
+    for (let i = 0; i < t.length; i++) v.setUint8(pos + i, t.charCodeAt(i));
+  };
+  texto(0, "RIFF");
+  v.setUint32(4, 36 + bytesDatos, true);
+  texto(8, "WAVE");
+  texto(12, "fmt ");
+  v.setUint32(16, 16, true); // tamaño del chunk fmt
+  v.setUint16(20, 1, true); // PCM
+  v.setUint16(22, 1, true); // mono
+  v.setUint32(24, sampleRate, true);
+  v.setUint32(28, sampleRate * 2, true); // bytes por segundo
+  v.setUint16(32, 2, true); // bytes por muestra
+  v.setUint16(34, 16, true); // bits por muestra
+  texto(36, "data");
+  v.setUint32(40, bytesDatos, true);
+  urlSilencio = URL.createObjectURL(new Blob([buf], { type: "audio/wav" }));
+  return urlSilencio;
+}
 
 /**
  * Fundido de SALIDA corto (~200ms) antes de cortar el tema actual para
@@ -295,6 +324,29 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   // pestaña en segundo plano antes de que termine — precargar la URL
   // mientras el tema actual todavía suena achica ese hueco a (casi) cero.
   const proximaUrlRef = useRef<({ id: string } & ResolucionTrack) | null>(null);
+  // URL que tiene cargada wavesurfer ahora mismo, y las de temas
+  // anteriores que ya no se usan pero todavía no se soltaron. Importa
+  // para los temas guardados sin conexión: su URL es un blob: local con
+  // el audio entero descifrado en memoria, y hay que liberarlo cuando ya
+  // no hace falta (ver liberarUrlReproduccion en lib/offline.ts) — ni
+  // antes (cortaría el tema que suena), ni nunca (se acumularía un tema
+  // entero en memoria por cada uno que pasa). Se sueltan recién en el
+  // "ready" del tema siguiente, cuando el <audio> ya cambió de src seguro.
+  const urlCargadaRef = useRef<string | null>(null);
+  const urlsPorLiberarRef = useRef<string[]>([]);
+  const liberarUrlsViejas = useCallback((tambienLaActual: boolean) => {
+    const actual = urlCargadaRef.current;
+    for (const url of urlsPorLiberarRef.current) {
+      if (url !== actual) liberarUrlReproduccion(url);
+    }
+    urlsPorLiberarRef.current = [];
+    if (tambienLaActual) {
+      liberarUrlReproduccion(actual);
+      urlCargadaRef.current = null;
+      liberarUrlReproduccion(proximaUrlRef.current?.url);
+      proximaUrlRef.current = null;
+    }
+  }, []);
   // Segundo <audio> aparte, de silencio puro en loop — ver el comentario
   // grande más abajo (donde se arranca) sobre por qué hace falta.
   const audioSilencioRef = useRef<HTMLAudioElement | null>(null);
@@ -387,8 +439,12 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       // tiempo que ya tarda resolver() (o, con la URL ya precargada, por
       // esos mismos ~200ms nada más, que es lo que de verdad hace falta
       // para no cortar el audio de golpe).
-      const resueltoPromise =
-        precargada && precargada.id === siguiente.id ? Promise.resolve(precargada) : resolver(siguiente.id);
+      const usarPrecargada = !!precargada && precargada.id === siguiente.id;
+      // Una vez usada, la precarga pasa a ser "la URL del tema actual" —
+      // se saca de acá para que la próxima precarga no la libere creyendo
+      // que quedó sin usar.
+      if (usarPrecargada) proximaUrlRef.current = null;
+      const resueltoPromise = usarPrecargada ? Promise.resolve(precargada) : resolver(siguiente.id);
       const [resuelto] = await Promise.all([resueltoPromise, fundirSalidaSiEstaSonando(wsRef.current)]);
       setTrackActual({ ...siguiente, url: resuelto.url, peaks: resuelto.peaks ?? null });
     } catch (e) {
@@ -532,7 +588,18 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     let cancelado = false;
     resolver(siguiente.id)
       .then((resuelto) => {
-        if (!cancelado) proximaUrlRef.current = { id: siguiente.id, ...resuelto };
+        if (cancelado) {
+          // Ya cambió de tema antes de que llegara: nadie la va a usar.
+          if (resuelto.url !== trackActualRef.current?.url) liberarUrlReproduccion(resuelto.url);
+          return;
+        }
+        const previa = proximaUrlRef.current;
+        proximaUrlRef.current = { id: siguiente.id, ...resuelto };
+        // Una precarga anterior que quedó sin usar (p.ej. se saltó a otro
+        // tema a mano) — se suelta, salvo que sea justo la que suena.
+        if (previa && previa.url !== resuelto.url && previa.url !== trackActualRef.current?.url) {
+          liberarUrlReproduccion(previa.url);
+        }
         // OJO: acá antes también se disparaba un fetch() aparte para bajar
         // el archivo de audio completo de antemano. Se sacó: wavesurfer YA
         // baja el archivo entero por su cuenta en cada ws.load() (lo
@@ -578,13 +645,13 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     let ws = wsRef.current;
     if (!ws) {
       // Audio de silencio en loop — ver el comentario grande en
-      // SILENCIO_DATA_URI (arriba del todo del archivo) para el por qué.
+      // obtenerUrlSilencio (arriba del todo del archivo) para el por qué.
       // Se crea y arranca en el mismo momento que wavesurfer (dentro del
       // mismo toque real del usuario que arranca el primer tema), igual
       // que éste — así queda "destrabado" para reproducir por código de
       // ahí en adelante, sin necesitar un toque nuevo.
       if (!audioSilencioRef.current) {
-        const silencio = new Audio(SILENCIO_DATA_URI);
+        const silencio = new Audio(obtenerUrlSilencio());
         silencio.loop = true;
         audioSilencioRef.current = silencio;
         silencio.play().catch(() => {
@@ -609,6 +676,9 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
 
       ws.on("ready", (duracion) => {
         setDuracionRealSeg(duracion);
+        // El <audio> ya tiene el src del tema nuevo: las URLs de temas
+        // anteriores ya no las usa nadie (ver urlsPorLiberarRef).
+        liberarUrlsViejas(false);
         // setPositionState: lo que le falta a la sesión para que el
         // sistema (pantalla de bloqueo, auriculares, etc.) la trate como
         // una reproducción "completa" de verdad, con posición y duración
@@ -720,7 +790,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
         // NUEVA HIPÓTESIS (con el registro técnico de Edgar, que mostró
         // que el botón de la notificación se queda pegado en "pausa" y ni
         // siquiera llega a dispararse "play"): el audio de silencio en
-        // loop (ver SILENCIO_DATA_URI, arriba del todo del archivo) sigue
+        // loop (ver obtenerUrlSilencio, arriba del todo del archivo) sigue
         // sonando aunque el tema principal esté en pausa — nunca se
         // pausaba a él. Para Android, eso significa que ESTA pestaña
         // sigue teniendo audio activo de verdad incluso con el tema
@@ -841,6 +911,10 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     // backend manda un solo array plano (mono, alcanza para dibujar la
     // onda), así que se envuelve acá en un array de un solo canal.
     const channelData = trackActual.peaks ? [trackActual.peaks] : undefined;
+    if (urlCargadaRef.current && urlCargadaRef.current !== trackActual.url) {
+      urlsPorLiberarRef.current.push(urlCargadaRef.current);
+    }
+    urlCargadaRef.current = trackActual.url;
     ws.load(trackActual.url, channelData, trackActual.duracion_seg ?? undefined);
     // Por si Android llegó a pausar el audio de silencio por su cuenta
     // (p.ej. en algún ciclo previo de throttling) — lo reafirma en cada
@@ -860,12 +934,13 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     if (!el && wsRef.current) {
       wsRef.current.destroy();
       wsRef.current = null;
+      liberarUrlsViejas(true);
       // Se pausa (no se destruye): si se arranca otro tema más tarde en
       // la misma sesión de la pestaña, lo reutilizamos ya "destrabado"
       // en vez de crear uno nuevo que necesitaría su propio toque.
       audioSilencioRef.current?.pause();
     }
-  }, []);
+  }, [liberarUrlsViejas]);
 
   // Media Session: sin esto, el navegador no tiene forma de saber que esta
   // pestaña está reproduciendo audio "de verdad" cuando la pantalla está
@@ -927,14 +1002,19 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       audioSilencioRef.current?.pause();
       audioSilencioRef.current = null;
       if (pausarSilencioTimeoutRef.current) clearTimeout(pausarSilencioTimeoutRef.current);
+      liberarUrlsViejas(true);
     };
-  }, []);
+  }, [liberarUrlsViejas]);
 
   const reproducir = useCallback((track: TrackReproduccion, opciones?: ReproducirOpciones) => {
     if (opciones?.cola) setCola(opciones.cola);
     if (opciones?.resolverUrl) resolverUrlRef.current = opciones.resolverUrl;
     setTrackActual((actual) => {
       if (actual?.id === track.id) {
+        // La URL que se acaba de pedir para este mismo tema no se va a
+        // usar (sigue la que ya está cargada) — si era un blob: offline,
+        // se suelta acá.
+        if (track.url !== actual.url) liberarUrlReproduccion(track.url);
         // Ya es el track activo — togglear en vez de recrear el waveform.
         // Para REANUDAR pasa por reanudarConCebado (ver su comentario) en
         // vez de playPause() directo — para PAUSAR no hace falta nada de
