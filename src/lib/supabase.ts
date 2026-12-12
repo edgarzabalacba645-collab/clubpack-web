@@ -8,7 +8,7 @@ const supabaseUrl = import.meta.env.VITE_SUPABASE_URL;
 // la anon key. Se usa la nueva si está (variable de entorno o la constante
 // de abajo — no es secreta, igual viaja al navegador) y la anon key vieja
 // solo como respaldo mientras siga existiendo.
-const SUPABASE_PUBLISHABLE_KEY_POR_DEFECTO = "";
+const SUPABASE_PUBLISHABLE_KEY_POR_DEFECTO = "sb_publishable_rOmf9d8RGfABs76-BhyZUQ_Ev7njWW4";
 const supabaseAnonKey =
   import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY ||
   SUPABASE_PUBLISHABLE_KEY_POR_DEFECTO ||
