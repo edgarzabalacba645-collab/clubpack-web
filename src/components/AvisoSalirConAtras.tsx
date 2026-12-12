@@ -60,7 +60,30 @@ function reponerResguardo() {
 
 export default function AvisoSalirConAtras() {
   const [confirmando, setConfirmando] = useState(false);
+  // Aviso "tocá atrás una vez más para salir", después de "Sí, cerrar"
+  // (Chrome no deja que la app se cierre sola: ese último atrás lo tiene
+  // que dar el usuario — ver el comentario de arriba).
+  const [avisoUltimoAtras, setAvisoUltimoAtras] = useState(false);
   const saliendoConfirmadoRef = useRef(false);
+  // true cuando ya se terminó de vaciar el historial tras "Sí, cerrar".
+  const historialVaciadoRef = useRef(false);
+
+  // Si después de "Sí, cerrar" el usuario sigue usando la app (toca la
+  // pantalla en vez de atrás), se saca el aviso y se vuelve a poner el
+  // resguardo, para que el próximo atrás vuelva a preguntar en vez de
+  // cerrar de golpe.
+  useEffect(() => {
+    if (!avisoUltimoAtras) return;
+    function alTocarPantalla() {
+      setAvisoUltimoAtras(false);
+      if (historialVaciadoRef.current) {
+        historialVaciadoRef.current = false;
+        reponerResguardo();
+      }
+    }
+    window.addEventListener("pointerdown", alTocarPantalla);
+    return () => window.removeEventListener("pointerdown", alTocarPantalla);
+  }, [avisoUltimoAtras]);
 
   useEffect(() => {
     // Entrada de resguardo inicial, apenas arranca la app — así, aunque
@@ -98,7 +121,9 @@ export default function AvisoSalirConAtras() {
     // Intento directo (solo funciona si esta ventana la abrió un script
     // — no es el caso de una PWA instalada, pero no hace daño probar).
     window.close();
+    historialVaciadoRef.current = false;
     vaciarHistorialYsalir();
+    setAvisoUltimoAtras(true);
   }
 
   /**
@@ -144,6 +169,8 @@ export default function AvisoSalirConAtras() {
           // No hubo popstate: no quedaba más historial para atrás — ya
           // estamos en el fondo de verdad, dejamos de intentar.
           window.removeEventListener("popstate", alAvanzar);
+          saliendoConfirmadoRef.current = false;
+          historialVaciadoRef.current = true;
         }
       }, 200);
     }
@@ -151,7 +178,17 @@ export default function AvisoSalirConAtras() {
     siguientePaso();
   }
 
-  if (!confirmando) return null;
+  if (!confirmando) {
+    if (!avisoUltimoAtras) return null;
+    return (
+      <div
+        role="status"
+        className="fixed left-1/2 -translate-x-1/2 bottom-24 z-50 bg-ink-fixed text-white text-sm font-semibold px-5 py-3 rounded-full shadow-lg pointer-events-none text-center max-w-[90vw]"
+      >
+        Listo, tocá atrás una vez más para salir
+      </div>
+    );
+  }
 
   return (
     <div className="fixed inset-0 bg-overlay flex items-center justify-center z-50 px-4">
