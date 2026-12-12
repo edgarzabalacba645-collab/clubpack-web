@@ -1,11 +1,22 @@
 import { createClient } from "@supabase/supabase-js";
 
 const supabaseUrl = import.meta.env.VITE_SUPABASE_URL;
-const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY;
+
+// Clave pública de Supabase. Supabase retira las claves "legacy" (anon /
+// service_role, en formato JWT) a principios de 2027 y las reemplaza por
+// la "publishable key" (sb_publishable_...), que cumple el mismo papel que
+// la anon key. Se usa la nueva si está (variable de entorno o la constante
+// de abajo — no es secreta, igual viaja al navegador) y la anon key vieja
+// solo como respaldo mientras siga existiendo.
+const SUPABASE_PUBLISHABLE_KEY_POR_DEFECTO = "";
+const supabaseAnonKey =
+  import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY ||
+  SUPABASE_PUBLISHABLE_KEY_POR_DEFECTO ||
+  import.meta.env.VITE_SUPABASE_ANON_KEY;
 
 if (!supabaseUrl || !supabaseAnonKey) {
   throw new Error(
-    "Faltan VITE_SUPABASE_URL / VITE_SUPABASE_ANON_KEY. Revisá el archivo .env (ver .env.example).",
+    "Faltan VITE_SUPABASE_URL / VITE_SUPABASE_PUBLISHABLE_KEY. Revisá el archivo .env (ver .env.example).",
   );
 }
 
