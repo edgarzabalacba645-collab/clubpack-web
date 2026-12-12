@@ -120,6 +120,16 @@ export type EstadoReproduccion = "cargando" | "sonando" | "pausado";
  * WAV embebido anterior además venía truncado — ver el historial).
  */
 const SILENCIO_SEGUNDOS = 10;
+// PAUSA BLANDA (12/12/2026): con el celular bloqueado, una pausa NO pausa
+// el <audio> del tema: lo deja corriendo con el volumen en 0 y guarda la
+// posición; al reanudar vuelve a esa posición y sube el volumen. Motivo:
+// en el POCO M6 Pro de Edgar, Android no deja volver a ARRANCAR un tema
+// pausado con la pantalla bloqueada (se probó incluso con la app
+// reteniendo el audio: igual no sonó), así que la única forma de reanudar
+// ahí es no haberlo frenado nunca. Pasados estos minutos se hace la pausa
+// real, para no gastar batería ni seguir bajando datos de más. Con la app
+// a la vista la pausa es la normal de siempre.
+const MINUTOS_PAUSA_BLANDA = 3;
 let urlSilencio: string | null = null;
 
 function obtenerUrlSilencio(): string {
@@ -185,8 +195,10 @@ function obtenerUrlSilencio(): string {
 async function fundirSalidaSiEstaSonando(ws: WaveSurfer | null, duracionMs = 200, pasos = 10) {
   if (!ws || !ws.isPlaying()) return;
   const intervaloMs = duracionMs / pasos;
+  // Arranca desde el volumen actual (en una pausa blanda es 0).
+  const inicial = ws.getVolume();
   for (let paso = pasos - 1; paso >= 0; paso--) {
-    ws.setVolume(paso / pasos);
+    ws.setVolume((inicial * paso) / pasos);
     await new Promise<void>((resolve) => setTimeout(resolve, intervaloMs));
   }
   ws.setVolume(1);
@@ -378,6 +390,21 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   // llega un "play" antes de que venza la demora, se cancela y el
   // silencio nunca se pausa — eso es lo que protege el cambio de tema.
   const pausarSilencioTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // Pausa blanda en curso (ver MINUTOS_PAUSA_BLANDA): posición guardada y
+  // desde cuándo. null = no hay pausa blanda.
+  const pausaBlandaRef = useRef<{ posicion: number; desde: number } | null>(null);
+  const pausaBlandaTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // Los handlers de wavesurfer se registran una sola vez: leen la función
+  // por ref para usar siempre la versión actual.
+  const terminarPausaBlandaRef = useRef<(modo: "reanudar" | "pausaReal") => boolean>(() => false);
+  // Descarta una pausa blanda sin tocar el audio (cambio de tema, cierre).
+  const descartarPausaBlanda = useCallback(() => {
+    pausaBlandaRef.current = null;
+    if (pausaBlandaTimerRef.current) {
+      clearTimeout(pausaBlandaTimerRef.current);
+      pausaBlandaTimerRef.current = null;
+    }
+  }, []);
   // ¿Esta pausa la pedimos nosotros (el usuario tocó pausa, en la app o
   // en la notificación de la pantalla de bloqueo)? Se marca ACÁ, justo
   // antes de llamar wsRef.current.pause() a propósito, y se lee (y
@@ -581,6 +608,80 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
+  // Termina una pausa blanda (ver MINUTOS_PAUSA_BLANDA). "reanudar": vuelve
+  // a la posición guardada y sube el volumen, sin llamar play(). "pausaReal":
+  // pausa el <audio> de verdad en la posición guardada. Devuelve false si
+  // no había pausa blanda.
+  const terminarPausaBlanda = useCallback(
+    (modo: "reanudar" | "pausaReal"): boolean => {
+      const pb = pausaBlandaRef.current;
+      if (!pb) return false;
+      descartarPausaBlanda();
+      const ws = wsRef.current;
+      if (!ws) return true;
+      if (modo === "reanudar") {
+        try {
+          ws.setTime(pb.posicion);
+        } catch {
+          /* si no se puede volver atrás, sigue desde donde esté */
+        }
+        ws.setVolume(1);
+        if (!ws.isPlaying()) {
+          // Android lo frenó igual en el medio: queda el camino de siempre.
+          void reanudarConCebado();
+          return true;
+        }
+        if ("mediaSession" in navigator) navigator.mediaSession.playbackState = "playing";
+        setError(null);
+        setEstado("sonando");
+      } else {
+        if (ws.isPlaying()) {
+          pausaIntencionalRef.current = true;
+          ws.pause();
+        }
+        try {
+          ws.setTime(pb.posicion);
+        } catch {
+          /* ídem */
+        }
+        ws.setVolume(1);
+        setEstado("pausado");
+      }
+      return true;
+    },
+    [reanudarConCebado, descartarPausaBlanda],
+  );
+  terminarPausaBlandaRef.current = terminarPausaBlanda;
+
+  // Con la página oculta (celular bloqueado u otra app al frente), pausa
+  // "en blando" en vez de pausar el <audio>. Devuelve false si no aplica
+  // (página a la vista, nada sonando o en pleno cambio de tema): ahí va la
+  // pausa normal.
+  const pausarBlandoSiOculta = useCallback((): boolean => {
+    const ws = wsRef.current;
+    if (!ws || !ws.isPlaying() || cambiandoTemaRef.current) return false;
+    if (document.visibilityState !== "hidden") return false;
+    pausaBlandaRef.current = { posicion: ws.getCurrentTime(), desde: Date.now() };
+    ws.setVolume(0);
+    if ("mediaSession" in navigator) navigator.mediaSession.playbackState = "paused";
+    setEstado("pausado");
+    if (pausaBlandaTimerRef.current) clearTimeout(pausaBlandaTimerRef.current);
+    pausaBlandaTimerRef.current = setTimeout(() => {
+      terminarPausaBlandaRef.current("pausaReal");
+    }, MINUTOS_PAUSA_BLANDA * 60_000);
+    return true;
+  }, []);
+
+  // Si se desbloquea el celular con una pausa blanda en curso, pasa a
+  // pausa real: con la app a la vista la pausa es la normal.
+  useEffect(() => {
+    const alCambiarVisibilidad = () => {
+      if (document.visibilityState === "visible") terminarPausaBlandaRef.current("pausaReal");
+    };
+    document.addEventListener("visibilitychange", alCambiarVisibilidad);
+    return () => document.removeEventListener("visibilitychange", alCambiarVisibilidad);
+  }, []);
+
   // Registra (o vuelve a registrar) los controles de la notificación de la
   // pantalla bloqueada. Además de llamarse al montar (ver el useEffect de
   // más abajo), se vuelve a llamar DESDE los eventos nativos play/pause
@@ -597,9 +698,14 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   const reasignarControlesMediaSession = useCallback(() => {
     if (!("mediaSession" in navigator)) return;
     navigator.mediaSession.setActionHandler("play", () => {
+      if (terminarPausaBlanda("reanudar")) return;
       void reanudarConCebado();
     });
     navigator.mediaSession.setActionHandler("pause", () => {
+      // En pausa blanda el tema sigue corriendo (mudo), así que la
+      // notificación muestra el botón de pausa: tocarlo reanuda.
+      if (terminarPausaBlanda("reanudar")) return;
+      if (pausarBlandoSiOculta()) return;
       pausaIntencionalRef.current = true;
       wsRef.current?.pause();
     });
@@ -611,7 +717,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       const actualId = trackActualIdRef.current;
       if (actualId) void retrocederAnterior(actualId);
     });
-  }, [reanudarConCebado, avanzarSiguiente, retrocederAnterior]);
+  }, [reanudarConCebado, avanzarSiguiente, retrocederAnterior, terminarPausaBlanda, pausarBlandoSiOculta]);
 
   // Precarga la URL del tema que sigue apenas arranca el actual (no hace
   // falta esperar a que termine) — así ya está lista cuando "finish" la
@@ -662,6 +768,11 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     if (!trackActual || !contenedorElRef.current) return;
+    // Tema nuevo: una pausa blanda del anterior ya no aplica.
+    if (pausaBlandaRef.current) {
+      descartarPausaBlanda();
+      wsRef.current?.setVolume(1);
+    }
     cambiandoTemaRef.current = true;
     setEstado("cargando");
     setError(null);
@@ -756,6 +867,12 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
         // sistema operativo lee para decidir qué ícono mostrar en la
         // notificación de la pantalla de bloqueo.
         cambiandoTemaRef.current = false;
+        // En pausa blanda un "play" (p.ej. Android reanudando solo) no
+        // cambia nada para el usuario: sigue "en pausa", mudo.
+        if (pausaBlandaRef.current) {
+          if ("mediaSession" in navigator) navigator.mediaSession.playbackState = "paused";
+          return;
+        }
         if ("mediaSession" in navigator) navigator.mediaSession.playbackState = "playing";
         // Un "play" de verdad es la señal de que se recuperó del todo —
         // resetea el contador de reintentos de pausa fantasma (ver el
@@ -795,6 +912,16 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
         }
       });
       ws.on("timeupdate", (posicion) => {
+        // En pausa blanda el tema avanza mudo: no se muestra ese avance, y
+        // si ya pasó el tiempo límite (por si el timer se demoró con la
+        // pantalla bloqueada) se hace la pausa real.
+        const pb = pausaBlandaRef.current;
+        if (pb) {
+          if (Date.now() - pb.desde > MINUTOS_PAUSA_BLANDA * 60_000) {
+            terminarPausaBlandaRef.current("pausaReal");
+          }
+          return;
+        }
         if ("mediaSession" in navigator && "setPositionState" in navigator.mediaSession) {
           try {
             navigator.mediaSession.setPositionState({ duration: ws!.getDuration(), position: posicion });
@@ -816,6 +943,9 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
         // siguiente — por eso se guarda en una const del closure.
         const fuePausaIntencional = pausaIntencionalRef.current;
         pausaIntencionalRef.current = false;
+        // Se lee acá y no dentro del setTimeout: al terminar un tema en
+        // pausa blanda, "finish" la cierra antes de que venza la demora.
+        const enPausaBlanda = !!pausaBlandaRef.current;
         // Pausa de paso entre un tema y el siguiente (ver cambiandoTemaRef):
         // no es una pausa, la sesión sigue "playing" y el silencio sigue
         // sonando hasta que arranque el tema nuevo.
@@ -900,7 +1030,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
           pausarSilencioTimeoutRef.current = null;
           if (!wsRef.current?.isPlaying()) {
             audioSilencioRef.current?.pause();
-            if (!fuePausaIntencional && modoContinuoRef.current) {
+            if (!fuePausaIntencional && modoContinuoRef.current && !enPausaBlanda) {
               if (intentosPausaFantasmaRef.current < LIMITE_REINTENTOS_PAUSA_FANTASMA) {
                 intentosPausaFantasmaRef.current += 1;
                 void reanudarConCebado();
@@ -919,12 +1049,15 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
         // el bug del ícono de la notificación que se queda pegado en
         // "pausa" y no deja tocar "play" nunca.
         reasignarControlesMediaSession();
-        if (modoContinuoRef.current && document.visibilityState === "hidden") {
+        if (!enPausaBlanda && modoContinuoRef.current && document.visibilityState === "hidden") {
           setError("El navegador pausó la reproducción en segundo plano.");
         }
         setEstado("pausado");
       });
       ws.on("finish", () => {
+        // El tema terminó mudo durante una pausa blanda: no se avanza, se
+        // queda en pausa real donde el usuario lo había pausado.
+        if (terminarPausaBlandaRef.current("pausaReal")) return;
         const actualId = trackActualIdRef.current;
         if (modoContinuoRef.current && actualId) {
           cambiandoTemaRef.current = true;
@@ -987,12 +1120,13 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       wsRef.current = null;
       cambiandoTemaRef.current = false;
       liberarUrlsViejas(true);
+      descartarPausaBlanda();
       // Se pausa (no se destruye): si se arranca otro tema más tarde en
       // la misma sesión de la pestaña, lo reutilizamos ya "destrabado"
       // en vez de crear uno nuevo que necesitaría su propio toque.
       audioSilencioRef.current?.pause();
     }
-  }, [liberarUrlsViejas]);
+  }, [liberarUrlsViejas, descartarPausaBlanda]);
 
   // Media Session: sin esto, el navegador no tiene forma de saber que esta
   // pestaña está reproduciendo audio "de verdad" cuando la pantalla está
@@ -1079,6 +1213,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       audioSilencioRef.current?.pause();
       audioSilencioRef.current = null;
       if (pausarSilencioTimeoutRef.current) clearTimeout(pausarSilencioTimeoutRef.current);
+      if (pausaBlandaTimerRef.current) clearTimeout(pausaBlandaTimerRef.current);
       liberarUrlsViejas(true);
     };
   }, [liberarUrlsViejas]);
@@ -1096,6 +1231,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
         // Para REANUDAR pasa por reanudarConCebado (ver su comentario) en
         // vez de playPause() directo — para PAUSAR no hace falta nada de
         // eso, pause() no tiene el problema de "éxito fantasma".
+        if (terminarPausaBlanda("reanudar")) return actual;
         if (wsRef.current?.isPlaying()) {
           pausaIntencionalRef.current = true;
           wsRef.current.pause();
@@ -1106,16 +1242,18 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       }
       return track;
     });
-  }, [reanudarConCebado, setCola]);
+  }, [reanudarConCebado, setCola, terminarPausaBlanda]);
 
   const togglePlay = useCallback(() => {
+    if (terminarPausaBlanda("reanudar")) return;
     if (wsRef.current?.isPlaying()) {
+      if (pausarBlandoSiOculta()) return;
       pausaIntencionalRef.current = true;
       wsRef.current.pause();
     } else {
       void reanudarConCebado();
     }
-  }, [reanudarConCebado]);
+  }, [reanudarConCebado, terminarPausaBlanda, pausarBlandoSiOculta]);
 
   const siguiente = useCallback(() => {
     const actualId = trackActualIdRef.current;
