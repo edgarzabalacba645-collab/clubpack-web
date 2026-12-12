@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { urlImagen } from "../lib/api";
+import { urlImagen, urlImagenCacheada } from "../lib/api";
 
 const GENERICA = "/portada-generica.svg";
 
@@ -61,6 +61,12 @@ export default function Portada({
       setSrc(GENERICA);
       return;
     }
+    // Cambió el tema (p.ej. el reproductor pasó al siguiente): no dejar
+    // la portada anterior mientras llega la nueva — la nueva al toque si
+    // ya estaba pedida, si no la genérica hasta que llegue.
+    const yaPedida = urlImagenCacheada(path);
+    setSrc(yaPedida ?? GENERICA);
+    if (yaPedida) return;
     let activo = true;
     urlImagen(path)
       .then((url) => {

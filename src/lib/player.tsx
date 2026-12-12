@@ -10,6 +10,20 @@ import {
 import WaveSurfer from "wavesurfer.js";
 import { supabase } from "./supabase";
 import { liberarUrlReproduccion } from "./offline";
+import { urlImagen, urlImagenCacheada } from "./api";
+
+/** Imagen de la pantalla bloqueada cuando el tema no tiene portada propia
+ * (o todavía no llegó su URL firmada): el ícono de la app. */
+const ARTWORK_POR_DEFECTO: MediaImage[] = [
+  { src: "/icons/icon-192.png", sizes: "192x192", type: "image/png" },
+  { src: "/icons/icon-512.png", sizes: "512x512", type: "image/png" },
+];
+
+/** Las URLs firmadas de R2 para escuchar vencen a los 30 minutos (ver
+ * /tracks/{id}/descarga en el backend). Una precarga más vieja que esto
+ * no se usa: con un tema largo (un set de más de media hora) la URL
+ * precargada llegaba vencida al final y la cola se cortaba ahí. */
+const VIGENCIA_PRECARGA_MS = 25 * 60 * 1000;
 
 // Clave de localStorage para recordar la preferencia de "reproducción
 // continua" (ver modoContinuo más abajo) de un navegador al otro — mismo
@@ -323,7 +337,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   // cae justo en el momento en que el celular puede llegar a congelar la
   // pestaña en segundo plano antes de que termine — precargar la URL
   // mientras el tema actual todavía suena achica ese hueco a (casi) cero.
-  const proximaUrlRef = useRef<({ id: string } & ResolucionTrack) | null>(null);
+  const proximaUrlRef = useRef<({ id: string; resueltaEn: number } & ResolucionTrack) | null>(null);
   // URL que tiene cargada wavesurfer ahora mismo, y las de temas
   // anteriores que ya no se usan pero todavía no se soltaron. Importa
   // para los temas guardados sin conexión: su URL es un blob: local con
@@ -388,6 +402,20 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   // pausar el audio. Un tope bajo sigue arreglando el síntoma original
   // (una pausa fantasma suelta, puntual) sin arriesgar ese loop.
   const intentosPausaFantasmaRef = useRef(0);
+  // true desde que un tema termina (o se salta a otro) hasta que el
+  // siguiente arranca a sonar ("play"). En ese hueco el <audio> se pausa
+  // solo (al llegar al final, y al cambiarle el src en ws.load()), y esa
+  // pausa NO es una pausa de verdad: el handler "pause" la ignora — no
+  // baja la sesión a "paused", no corta el audio de silencio y no
+  // dispara el reintento de pausa fantasma. Antes, si pedir el tema
+  // siguiente tardaba más de medio segundo (backend dormido, señal
+  // floja), se cortaba el silencio justo en el hueco que tiene que tapar
+  // y el reintento hacía play() sobre el tema que ya había terminado.
+  const cambiandoTemaRef = useRef(false);
+  // Portada para la pantalla bloqueada (Media Session) del tema actual —
+  // la usan el efecto de metadata y repintarMetadata, para que repintar
+  // no la borre.
+  const artworkRef = useRef<MediaImage[]>(ARTWORK_POR_DEFECTO);
   const LIMITE_REINTENTOS_PAUSA_FANTASMA = 3;
 
   // Intento de forzar a Android a repintar la notificación de la pantalla
@@ -414,6 +442,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       title: t.titulo,
       artist: t.remixer ?? t.artista_original ?? "PLAYLIST",
       album: "PLAYLIST",
+      artwork: artworkRef.current,
     });
   }, []);
 
@@ -426,12 +455,19 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     const siguiente = idx >= 0 ? cola[idx + 1] : undefined;
     const resolver = resolverUrlRef.current;
     if (!siguiente || !resolver) {
+      cambiandoTemaRef.current = false;
       setTrackActual(null);
       return;
     }
     try {
+      cambiandoTemaRef.current = true;
       setEstado("cargando");
-      const precargada = proximaUrlRef.current;
+      const enRef = proximaUrlRef.current;
+      const vencida =
+        !!enRef && Date.now() - enRef.resueltaEn > VIGENCIA_PRECARGA_MS && !enRef.url.startsWith("blob:");
+      // Vencida (ver VIGENCIA_PRECARGA_MS): no se usa, se pide de nuevo.
+      if (vencida) proximaUrlRef.current = null;
+      const precargada = vencida ? null : enRef;
       // El fundido de salida (ver fundirSalidaSiEstaSonando, arriba de
       // todo del archivo) corre EN PARALELO con el pedido/uso de la URL,
       // no antes — así un salto manual a mitad de tema no se siente más
@@ -455,6 +491,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       // con la pantalla bloqueada: el error se seteaba y se escondía en
       // el mismo instante. Dejando trackActual como estaba (el tema que
       // recién terminó, en pausa), el error queda visible de verdad.
+      cambiandoTemaRef.current = false;
       const detalle = e instanceof Error ? e.message : String(e);
       setError(`No se pudo reproducir el siguiente tema (${detalle}).`);
       setEstado("pausado");
@@ -473,12 +510,14 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     const resolver = resolverUrlRef.current;
     if (!anterior || !resolver) return;
     try {
+      cambiandoTemaRef.current = true;
       setEstado("cargando");
       // Ver el comentario grande en avanzarSiguiente sobre por qué el
       // fundido de salida corre en paralelo con resolver(), no antes.
       const [resuelto] = await Promise.all([resolver(anterior.id), fundirSalidaSiEstaSonando(wsRef.current)]);
       setTrackActual({ ...anterior, url: resuelto.url, peaks: resuelto.peaks ?? null });
     } catch (e) {
+      cambiandoTemaRef.current = false;
       const detalle = e instanceof Error ? e.message : String(e);
       setError(`No se pudo reproducir el tema anterior (${detalle}).`);
       setEstado("pausado");
@@ -594,7 +633,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
           return;
         }
         const previa = proximaUrlRef.current;
-        proximaUrlRef.current = { id: siguiente.id, ...resuelto };
+        proximaUrlRef.current = { id: siguiente.id, resueltaEn: Date.now(), ...resuelto };
         // Una precarga anterior que quedó sin usar (p.ej. se saltó a otro
         // tema a mano) — se suelta, salvo que sea justo la que suena.
         if (previa && previa.url !== resuelto.url && previa.url !== trackActualRef.current?.url) {
@@ -612,6 +651,9 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       .catch(() => {
         /* no pasa nada, se vuelve a intentar al llegar el momento */
       });
+    // De paso, la URL de su portada: así la pantalla bloqueada la muestra
+    // apenas cambia de tema, sin esperar otro pedido al backend.
+    if (siguiente.portada_url) void urlImagen(siguiente.portada_url).catch(() => {});
     return () => {
       cancelado = true;
     };
@@ -620,6 +662,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     if (!trackActual || !contenedorElRef.current) return;
+    cambiandoTemaRef.current = true;
     setEstado("cargando");
     setError(null);
     setDuracionRealSeg(null);
@@ -696,6 +739,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
         // en segundo plano, modo ahorro de datos, etc.) — así no se queda
         // colgado en "cargando" para siempre sin avisar nada.
         ws?.play().catch(() => {
+          cambiandoTemaRef.current = false;
           setError("El navegador bloqueó la reproducción automática — tocá play para seguir.");
           setEstado("pausado");
         });
@@ -711,6 +755,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
         // ver el mismo razonamiento en el "pause" de abajo. Es lo que el
         // sistema operativo lee para decidir qué ícono mostrar en la
         // notificación de la pantalla de bloqueo.
+        cambiandoTemaRef.current = false;
         if ("mediaSession" in navigator) navigator.mediaSession.playbackState = "playing";
         // Un "play" de verdad es la señal de que se recuperó del todo —
         // resetea el contador de reintentos de pausa fantasma (ver el
@@ -771,6 +816,10 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
         // siguiente — por eso se guarda en una const del closure.
         const fuePausaIntencional = pausaIntencionalRef.current;
         pausaIntencionalRef.current = false;
+        // Pausa de paso entre un tema y el siguiente (ver cambiandoTemaRef):
+        // no es una pausa, la sesión sigue "playing" y el silencio sigue
+        // sonando hasta que arranque el tema nuevo.
+        if (cambiandoTemaRef.current && !fuePausaIntencional) return;
         //
         // NOTA sobre el bug de "ícono de pausa pegado" en la notificación
         // de pantalla bloqueada (reportado por Edgar, POCO M6 Pro /
@@ -878,6 +927,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       ws.on("finish", () => {
         const actualId = trackActualIdRef.current;
         if (modoContinuoRef.current && actualId) {
+          cambiandoTemaRef.current = true;
           void avanzarSiguiente(actualId);
         } else {
           setTrackActual(null);
@@ -894,6 +944,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
         // error, así que nunca se llegaba a VER ningún aviso. Dejando el
         // track puesto (en pausa), el mensaje queda visible de verdad.
         console.error("wavesurfer error:", err);
+        cambiandoTemaRef.current = false;
         setError("No se pudo reproducir (probablemente falta CORS en el bucket de R2).");
         setEstado("pausado");
       });
@@ -934,6 +985,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     if (!el && wsRef.current) {
       wsRef.current.destroy();
       wsRef.current = null;
+      cambiandoTemaRef.current = false;
       liberarUrlsViejas(true);
       // Se pausa (no se destruye): si se arranca otro tema más tarde en
       // la misma sesión de la pestaña, lo reutilizamos ya "destrabado"
@@ -954,13 +1006,38 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     if (!("mediaSession" in navigator)) return;
     if (!trackActual) {
       navigator.mediaSession.metadata = null;
+      artworkRef.current = ARTWORK_POR_DEFECTO;
       return;
     }
-    navigator.mediaSession.metadata = new MediaMetadata({
-      title: trackActual.titulo,
-      artist: trackActual.remixer ?? trackActual.artista_original ?? "PLAYLIST",
-      album: "PLAYLIST",
-    });
+    const ponerMetadata = () => {
+      navigator.mediaSession.metadata = new MediaMetadata({
+        title: trackActual.titulo,
+        artist: trackActual.remixer ?? trackActual.artista_original ?? "PLAYLIST",
+        album: "PLAYLIST",
+        artwork: artworkRef.current,
+      });
+    };
+    // Portada en la pantalla bloqueada: la del tema si ya tenemos su URL
+    // firmada (la precarga la pide de antemano), si no el ícono de la app
+    // hasta que llegue — nunca la portada del tema anterior.
+    const path = trackActual.portada_url;
+    const yaPedida = path ? urlImagenCacheada(path) : null;
+    artworkRef.current = yaPedida ? [{ src: yaPedida }] : ARTWORK_POR_DEFECTO;
+    ponerMetadata();
+    if (!path || yaPedida) return;
+    let activo = true;
+    urlImagen(path)
+      .then((url) => {
+        if (!activo) return;
+        artworkRef.current = [{ src: url }];
+        ponerMetadata();
+      })
+      .catch(() => {
+        /* sin conexión o sin acceso: queda el ícono de la app */
+      });
+    return () => {
+      activo = false;
+    };
   }, [trackActual]);
 
   useEffect(() => {

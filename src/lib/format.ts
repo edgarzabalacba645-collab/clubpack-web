@@ -85,12 +85,19 @@ export function mensajeErrorAmigable(error: unknown): string {
   return texto;
 }
 
-/** Fecha corta en es-AR, p. ej. "4 nov 2026". */
+/** Fecha en dd/mm/yyyy, p. ej. "04/11/2026" (formato pedido por Edgar
+ * para todo el sistema). Una fecha sola ("2026-11-04", sin hora) se toma
+ * tal cual: pasada por new Date() se leería como medianoche UTC y en
+ * Argentina mostraría el día anterior. */
 export function formatearFecha(iso: string | null): string {
   if (!iso) return "—";
+  const soloFecha = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso);
+  if (soloFecha) return `${soloFecha[3]}/${soloFecha[2]}/${soloFecha[1]}`;
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return "—";
-  return d.toLocaleDateString("es-AR", { day: "numeric", month: "short", year: "numeric" });
+  const dd = String(d.getDate()).padStart(2, "0");
+  const mm = String(d.getMonth() + 1).padStart(2, "0");
+  return `${dd}/${mm}/${d.getFullYear()}`;
 }
 
 /** Fecha y hora en dd/mm/yyyy HH:mm, p. ej. "04/11/2026 18:30". */

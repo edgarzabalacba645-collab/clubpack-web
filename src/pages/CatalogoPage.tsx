@@ -17,6 +17,7 @@ import {
   CAMELOT_KEYS,
   formatearBpm,
   formatearDuracion,
+  formatearFecha,
   mensajeErrorAmigable,
 } from "../lib/format";
 import { ordenarGenerosAlfabetico, type Genero, type PlaylistInsert, type PlaylistTrackInsert } from "../lib/types";
@@ -636,7 +637,8 @@ export default function CatalogoPage() {
     setProgresoZip(null);
     try {
       const { archivos } = await descargarZip([...seleccion]);
-      const nombreZip = `playlist-seleccion-${new Date().toISOString().slice(0, 10)}.zip`;
+      // dd-mm-yyyy (con guiones: la barra no se puede usar en un nombre de archivo).
+      const nombreZip = `playlist-seleccion-${formatearFecha(new Date().toISOString()).replaceAll("/", "-")}.zip`;
       const { fallidos } = await descargarVariosComoZip(archivos, nombreZip, (hechos, total) =>
         setProgresoZip({ hechos, total }),
       );

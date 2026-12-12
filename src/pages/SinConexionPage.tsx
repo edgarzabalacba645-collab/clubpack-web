@@ -105,6 +105,7 @@ export default function SinConexionPage() {
   const [reproduciendoClave, setReproduciendoClave] = useState<string | null>(null);
   const [modoReproduccion, setModoReproduccion] = useState<"orden" | "azar">("orden");
   const [avisoReproducir, setAvisoReproducir] = useState<string | null>(null);
+  const [cargandoTemaId, setCargandoTemaId] = useState<string | null>(null);
 
   useEffect(() => {
     let cancelado = false;
@@ -205,8 +206,25 @@ export default function SinConexionPage() {
   // Mismo paquete de acciones (play/favorito funcionan igual), pero el
   // ícono de "sin conexión" se repisa: acá siempre está guardado, y
   // tocarlo lo quita del todo en vez de alternar el origen "manual".
+  //
+  // Play de cada tema: todo lo que se lista acá ya está guardado, así que
+  // suena siempre (igual que el botón "Reproducir" del grupo), sin pasar
+  // por el chequeo de suscripción/muestra gratis de las otras listas —
+  // ese chequeo necesita conexión (el perfil y la muestra vienen de
+  // Supabase), y sin señal bloqueaba cada tema uno por uno. Sigue con el
+  // resto del grupo desde ese tema.
   const acciones: AccionesFila = {
     ...accionesBase,
+    puedeEscuchar: () => true,
+    onReproducir: (track, filaEl) => {
+      filaEl?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+      if (player.trackActual?.id === track.id) {
+        player.togglePlay();
+        return;
+      }
+      if (grupoExpandido) void reproducirGrupo(grupoExpandido, false, track.id);
+    },
+    estaCargando: (id) => cargandoTemaId === id || accionesBase.estaCargando(id),
     esOffline: () => true,
     guardandoOfflineId: quitandoId,
     onToggleOffline: (track) => void quitar(track.id),
@@ -221,16 +239,22 @@ export default function SinConexionPage() {
   // `aleatorio`: mismo mecanismo que en PlaylistsPage — se mezcla
   // (Fisher-Yates, ver lib/tracks) una sola vez acá, así que la cola
   // queda fija en ese orden mezclado para toda la escucha.
-  async function reproducirGrupo(grupo: GrupoOffline, aleatorio = false) {
+  // `desdeId`: arrancar desde ese tema (el play de una fila) en vez del
+  // primero; la cola sigue siendo el grupo entero, en su orden.
+  async function reproducirGrupo(grupo: GrupoOffline, aleatorio = false, desdeId?: string) {
     if (grupo.tracks.length === 0) return;
     const tracks = aleatorio ? mezclar(grupo.tracks) : grupo.tracks;
+    const primero = (desdeId && tracks.find((t) => t.id === desdeId)) || tracks[0];
     setAvisoReproducir(null);
-    setModoReproduccion(aleatorio ? "azar" : "orden");
-    setReproduciendoClave(grupo.clave);
+    if (desdeId) {
+      setCargandoTemaId(primero.id);
+    } else {
+      setModoReproduccion(aleatorio ? "azar" : "orden");
+      setReproduciendoClave(grupo.clave);
+    }
     try {
-      const primero = tracks[0];
       const { url, duracion_seg, peaks } = await obtenerUrlReproduccion(primero.id);
-      if (!player.modoContinuo) player.toggleModoContinuo();
+      if (!desdeId && !player.modoContinuo) player.toggleModoContinuo();
       player.reproducir(
         {
           id: primero.id,
@@ -261,6 +285,7 @@ export default function SinConexionPage() {
       setAvisoReproducir(e instanceof ApiError ? e.message : mensajeErrorAmigable(e));
     } finally {
       setReproduciendoClave(null);
+      setCargandoTemaId(null);
     }
   }
 

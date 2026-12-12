@@ -381,6 +381,13 @@ export function recortarSilencioTrack(trackId: string, finSeg: number) {
 
 const cacheUrlImagen = new Map<string, { url: string; expira: number }>();
 
+/** La URL firmada ya pedida de una imagen, si sigue vigente — sin ir
+ * al backend. Sirve para mostrarla al toque, sin pasar por la anterior. */
+export function urlImagenCacheada(path: string): string | null {
+  const cacheada = cacheUrlImagen.get(path);
+  return cacheada && cacheada.expira > Date.now() + 60_000 ? cacheada.url : null;
+}
+
 export async function urlImagen(path: string): Promise<string> {
   const cacheada = cacheUrlImagen.get(path);
   // Un poco de margen (60s) para no usar una URL firmada justo al vencer.
