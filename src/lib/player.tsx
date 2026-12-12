@@ -120,10 +120,6 @@ export type EstadoReproduccion = "cargando" | "sonando" | "pausado";
  * WAV embebido anterior además venía truncado — ver el historial).
  */
 const SILENCIO_SEGUNDOS = 10;
-// Minutos que el silencio sigue sonando durante una pausa pedida por el
-// usuario, para no perder el foco de audio (ver "MANTENER EL FOCO EN LA
-// PAUSA" en el handler nativo "pause"). Pasado eso se corta por batería.
-const MINUTOS_SILENCIO_EN_PAUSA = 15;
 let urlSilencio: string | null = null;
 
 function obtenerUrlSilencio(): string {
@@ -382,10 +378,6 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   // llega un "play" antes de que venza la demora, se cancela y el
   // silencio nunca se pausa — eso es lo que protege el cambio de tema.
   const pausarSilencioTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  // Timer largo que corta el silencio recién después de MINUTOS_SILENCIO_EN_PAUSA
-  // de pausa pedida por el usuario (ver "MANTENER EL FOCO EN LA PAUSA" en
-  // el handler nativo "pause").
-  const cortarSilencioEnPausaRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   // ¿Esta pausa la pedimos nosotros (el usuario tocó pausa, en la app o
   // en la notificación de la pantalla de bloqueo)? Se marca ACÁ, justo
   // antes de llamar wsRef.current.pause() a propósito, y se lee (y
@@ -608,20 +600,8 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       void reanudarConCebado();
     });
     navigator.mediaSession.setActionHandler("pause", () => {
-      const ws = wsRef.current;
-      if (!ws) return;
-      // Mientras el silencio sigue sonando en una pausa (ver "MANTENER EL
-      // FOCO EN LA PAUSA" en el handler nativo "pause"), Chrome sigue
-      // viendo audio activo y la notificación muestra el botón de pausa
-      // aunque el tema esté pausado — tocarlo manda "pause", no "play".
-      // Por eso este botón funciona como play/pausa: si el tema ya está
-      // pausado (y no es el hueco entre dos temas), reanuda.
-      if (!ws.isPlaying() && !cambiandoTemaRef.current) {
-        void reanudarConCebado();
-        return;
-      }
       pausaIntencionalRef.current = true;
-      ws.pause();
+      wsRef.current?.pause();
     });
     navigator.mediaSession.setActionHandler("nexttrack", () => {
       const actualId = trackActualIdRef.current;
@@ -790,10 +770,6 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
           clearTimeout(pausarSilencioTimeoutRef.current);
           pausarSilencioTimeoutRef.current = null;
         }
-        if (cortarSilencioEnPausaRef.current) {
-          clearTimeout(cortarSilencioEnPausaRef.current);
-          cortarSilencioEnPausaRef.current = null;
-        }
         audioSilencioRef.current?.play().catch(() => {});
         // Repintar metadata además de playbackState — ver el comentario
         // grande de "repintarMetadata" y el del handler "pause" de acá
@@ -923,31 +899,8 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
         pausarSilencioTimeoutRef.current = setTimeout(() => {
           pausarSilencioTimeoutRef.current = null;
           if (!wsRef.current?.isPlaying()) {
-            // MANTENER EL FOCO EN LA PAUSA (12/12/2026): reanudar con el
-            // celular bloqueado no andaba porque, al cortar el silencio,
-            // la pestaña se quedaba sin ningún audio sonando y Android le
-            // sacaba el foco de audio; al tocar play desde la pantalla
-            // bloqueada Chrome lo vuelve a pedir desde segundo plano y
-            // Android se lo revoca enseguida. Ahora, en una pausa pedida
-            // por el usuario, el silencio SIGUE sonando: la pestaña nunca
-            // pierde el foco y reanudar es solo volver a sumar el tema a
-            // una sesión que sigue activa. Costo: la notificación muestra
-            // el botón de pausa mientras dura la pausa (Chrome mira el
-            // audio real, no playbackState) — el handler de "pause" de la
-            // notificación lo trata como play/pausa. Para no gastar
-            // batería en pausas largas, el silencio se corta igual pasados
-            // MINUTOS_SILENCIO_EN_PAUSA (ahí vuelve el comportamiento
-            // anterior: hay que desbloquear para reanudar).
-            if (fuePausaIntencional) {
-              if (cortarSilencioEnPausaRef.current) clearTimeout(cortarSilencioEnPausaRef.current);
-              cortarSilencioEnPausaRef.current = setTimeout(() => {
-                cortarSilencioEnPausaRef.current = null;
-                if (!wsRef.current?.isPlaying()) audioSilencioRef.current?.pause();
-              }, MINUTOS_SILENCIO_EN_PAUSA * 60_000);
-              return;
-            }
             audioSilencioRef.current?.pause();
-            if (modoContinuoRef.current) {
+            if (!fuePausaIntencional && modoContinuoRef.current) {
               if (intentosPausaFantasmaRef.current < LIMITE_REINTENTOS_PAUSA_FANTASMA) {
                 intentosPausaFantasmaRef.current += 1;
                 void reanudarConCebado();
@@ -966,7 +919,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
         // el bug del ícono de la notificación que se queda pegado en
         // "pausa" y no deja tocar "play" nunca.
         reasignarControlesMediaSession();
-        if (!fuePausaIntencional && modoContinuoRef.current && document.visibilityState === "hidden") {
+        if (modoContinuoRef.current && document.visibilityState === "hidden") {
           setError("El navegador pausó la reproducción en segundo plano.");
         }
         setEstado("pausado");
@@ -1034,10 +987,6 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       wsRef.current = null;
       cambiandoTemaRef.current = false;
       liberarUrlsViejas(true);
-      if (cortarSilencioEnPausaRef.current) {
-        clearTimeout(cortarSilencioEnPausaRef.current);
-        cortarSilencioEnPausaRef.current = null;
-      }
       // Se pausa (no se destruye): si se arranca otro tema más tarde en
       // la misma sesión de la pestaña, lo reutilizamos ya "destrabado"
       // en vez de crear uno nuevo que necesitaría su propio toque.
@@ -1130,7 +1079,6 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       audioSilencioRef.current?.pause();
       audioSilencioRef.current = null;
       if (pausarSilencioTimeoutRef.current) clearTimeout(pausarSilencioTimeoutRef.current);
-      if (cortarSilencioEnPausaRef.current) clearTimeout(cortarSilencioEnPausaRef.current);
       liberarUrlsViejas(true);
     };
   }, [liberarUrlsViejas]);
