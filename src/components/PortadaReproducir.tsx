@@ -4,7 +4,8 @@ import Portada from "./Portada";
  * Portada de un tema en una fila de lista, en el lugar donde antes iba
  * el botón redondo de play (pedido de Edgar, 13/12/2026, como en
  * Spotify). Tocar la fila reproduce; acá solo se dibuja el estado encima
- * de la portada: "…" mientras carga, pausa/play si es el tema actual, y
+ * de la portada: "…" mientras carga, un ecualizador si es el tema actual
+ * (animado si suena, quieto en pausa), y
  * un candado chico si el usuario no puede escucharlo. Sin portada propia,
  * Portada ya muestra la genérica.
  */
@@ -27,17 +28,13 @@ export default function PortadaReproducir({
       {cargando ? (
         <span className="absolute inset-0 bg-black/50 text-white text-sm flex items-center justify-center">…</span>
       ) : esActual ? (
-        <span className="absolute inset-0 bg-black/45 text-white flex items-center justify-center">
-          {sonando ? (
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-              <rect x="5" y="4" width="5" height="16" rx="1" />
-              <rect x="14" y="4" width="5" height="16" rx="1" />
-            </svg>
-          ) : (
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-              <path d="M7 4.5v15l13-7.5Z" />
-            </svg>
-          )}
+        // Tema que suena: ecualizador animado; en pausa, quieto.
+        <span className="absolute inset-0 bg-black/50 flex items-center justify-center">
+          <span className={`flex items-end gap-[3px] h-4 ${sonando ? "eq-anim" : ""}`} aria-hidden="true">
+            <span className="eq-barra block w-[3px] h-full rounded-sm bg-accent" />
+            <span className="eq-barra block w-[3px] h-full rounded-sm bg-accent" />
+            <span className="eq-barra block w-[3px] h-full rounded-sm bg-accent" />
+          </span>
         </span>
       ) : !puede ? (
         <span className="absolute right-0.5 bottom-0.5 w-5 h-5 rounded-full bg-black/65 text-white flex items-center justify-center">

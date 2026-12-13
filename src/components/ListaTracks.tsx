@@ -15,6 +15,11 @@ export function IconoBajar() {
   );
 }
 
+/** Fila del tema que está sonando (pedido de Edgar, 13/12/2026, para
+ * encontrarlo al desplazarse): fondo con el color de la app y una franja
+ * a la izquierda. También la usa la lista del Catálogo. */
+export const FONDO_FILA_ACTUAL = "bg-accent/15 shadow-[inset_4px_0_0_var(--color-accent)]";
+
 export interface AccionesFila {
   puedeEscuchar: (id: string) => boolean;
   estaSonando: (id: string) => boolean;
@@ -96,7 +101,10 @@ export default function ListaTracks({
               key={`${t.id}-${i}`}
               data-fila-track
               data-id={t.id}
-              className="flex items-center gap-2 pl-3 pr-1.5 sm:pl-5 sm:pr-3 py-2 border-b border-border-soft last:border-b-0 scroll-mb-20"
+              aria-current={esActual ? "true" : undefined}
+              className={`flex items-center gap-2 pl-3 pr-1.5 sm:pl-5 sm:pr-3 py-2 border-b border-border-soft last:border-b-0 scroll-mb-20 ${
+                esActual ? FONDO_FILA_ACTUAL : ""
+              }`}
             >
               <button
                 type="button"

@@ -30,6 +30,7 @@ import Portada from "../components/Portada";
 import BotonCorazon from "../components/BotonCorazon";
 import MenuContextualTrack, { subtituloTrack } from "../components/MenuContextualTrack";
 import PortadaReproducir, { MarcasFila } from "../components/PortadaReproducir";
+import { FONDO_FILA_ACTUAL } from "../components/ListaTracks";
 import AvisoSuscripcionModal from "../components/AvisoSuscripcionModal";
 
 interface TrackFila {
@@ -1472,7 +1473,10 @@ export default function CatalogoPage() {
             <div
               key={t.id}
               data-fila-track
-              className={`flex flex-col border-b border-border-soft last:border-b-0 scroll-mb-20 ${seleccionado ? "bg-cream" : ""}`}
+              aria-current={esElSonando ? "true" : undefined}
+              className={`flex flex-col border-b border-border-soft last:border-b-0 scroll-mb-20 ${
+                esElSonando ? FONDO_FILA_ACTUAL : seleccionado ? "bg-cream" : ""
+              }`}
             >
               <div className="flex items-center gap-3 pl-3 pr-1.5 sm:pl-5 sm:pr-3 py-2">
                 <input
