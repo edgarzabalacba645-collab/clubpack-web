@@ -130,6 +130,12 @@ const SILENCIO_SEGUNDOS = 10;
 // real, para no gastar batería ni seguir bajando datos de más. Con la app
 // a la vista la pausa es la normal de siempre.
 const MINUTOS_PAUSA_BLANDA = 3;
+// Volumen de la pausa blanda: casi nada (unos -66 dB, no se oye), pero NO
+// cero. Con volumen 0 Chrome trata el tema como "mudo": lo saca de la
+// sesión de audio de Android y, al subirle el volumen con el celular
+// bloqueado, no vuelve a sonar hasta desbloquear (lo que vio Edgar el
+// 13/12/2026: play no arrancaba y arrancaba solo al abrir la app).
+const VOLUMEN_PAUSA_BLANDA = 0.0005;
 let urlSilencio: string | null = null;
 
 function obtenerUrlSilencio(): string {
@@ -195,7 +201,7 @@ function obtenerUrlSilencio(): string {
 async function fundirSalidaSiEstaSonando(ws: WaveSurfer | null, duracionMs = 200, pasos = 10) {
   if (!ws || !ws.isPlaying()) return;
   const intervaloMs = duracionMs / pasos;
-  // Arranca desde el volumen actual (en una pausa blanda es 0).
+  // Arranca desde el volumen actual (en una pausa blanda es casi 0).
   const inicial = ws.getVolume();
   for (let paso = pasos - 1; paso >= 0; paso--) {
     ws.setVolume((inicial * paso) / pasos);
@@ -662,7 +668,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     if (!ws || !ws.isPlaying() || cambiandoTemaRef.current) return false;
     if (document.visibilityState !== "hidden") return false;
     pausaBlandaRef.current = { posicion: ws.getCurrentTime(), desde: Date.now() };
-    ws.setVolume(0);
+    ws.setVolume(VOLUMEN_PAUSA_BLANDA);
     if ("mediaSession" in navigator) navigator.mediaSession.playbackState = "paused";
     setEstado("pausado");
     if (pausaBlandaTimerRef.current) clearTimeout(pausaBlandaTimerRef.current);
