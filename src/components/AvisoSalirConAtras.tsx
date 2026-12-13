@@ -52,6 +52,22 @@ import { useEffect, useRef, useState } from "react";
  * que atrás nunca cierre de golpe).
  */
 
+/**
+ * Ventanas que se cierran con "atrás" en vez de preguntar si salir de la
+ * app (p. ej. la hoja de opciones de un tema, ver MenuContextualTrack).
+ * Se registran al abrirse y se sacan al cerrarse; el "atrás" cierra la
+ * última que se abrió.
+ */
+const cierresPorAtras: Array<() => void> = [];
+
+export function cerrarConAtras(cerrar: () => void): () => void {
+  cierresPorAtras.push(cerrar);
+  return () => {
+    const i = cierresPorAtras.lastIndexOf(cerrar);
+    if (i >= 0) cierresPorAtras.splice(i, 1);
+  };
+}
+
 function reponerResguardo() {
   // Sin segundo argumento de url: reusa la url actual tal cual está, así
   // que no se nota ningún cambio de pantalla.
@@ -97,6 +113,14 @@ export default function AvisoSalirConAtras() {
         // usuario tocó "Sí, cerrar" en el modal — lo dejamos correr tal
         // cual, sin volver a interceptarlo.
         saliendoConfirmadoRef.current = false;
+        return;
+      }
+      // Hay una hoja/ventana abierta que se cierra con atrás: se cierra
+      // esa y se repone el resguardo, sin preguntar si salir.
+      const cerrarHoja = cierresPorAtras.pop();
+      if (cerrarHoja) {
+        reponerResguardo();
+        cerrarHoja();
         return;
       }
       // Cualquier otro toque de atrás (el primero, o cualquiera

@@ -28,8 +28,8 @@ import { useFavoritos } from "../lib/favoritos";
 import { guardarOffline, listarIdsManualOffline, obtenerUrlReproduccion, onCambioOffline, quitarOffline } from "../lib/offline";
 import Portada from "../components/Portada";
 import BotonCorazon from "../components/BotonCorazon";
-import BotonOffline from "../components/BotonOffline";
-import MenuContextualTrack from "../components/MenuContextualTrack";
+import MenuContextualTrack, { subtituloTrack } from "../components/MenuContextualTrack";
+import PortadaReproducir, { MarcasFila } from "../components/PortadaReproducir";
 import AvisoSuscripcionModal from "../components/AvisoSuscripcionModal";
 
 interface TrackFila {
@@ -93,61 +93,6 @@ const ORDENES: { id: OrdenCatalogo; texto: string }[] = [
   { id: "escuchas", texto: "Más escuchados" },
   { id: "favoritos", texto: "Más favoritos" },
 ];
-
-/* Íconos de la columna "Acciones" — antes eran botones de texto
-   (Editar/Bajar/Borrar), ahora solo el ícono + aria-label/title para
-   que siga siendo accesible y quede claro al pasar el mouse. */
-function IconoEditar() {
-  return (
-    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-      <path
-        d="M4 20h4L19.5 8.5a2.121 2.121 0 0 0-3-3L5 17v3Z"
-        stroke="currentColor"
-        strokeWidth="1.8"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-      <path d="M14.2 6.8 17.2 9.8" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
-    </svg>
-  );
-}
-function IconoBajar() {
-  return (
-    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-      <path d="M12 4v11.5" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
-      <path
-        d="M7.5 11.5 12 16l4.5-4.5"
-        stroke="currentColor"
-        strokeWidth="1.8"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-      <path d="M5 19.5h14" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
-    </svg>
-  );
-}
-function IconoBorrar() {
-  return (
-    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-      <path d="M4.5 7h15" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
-      <path
-        d="M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"
-        stroke="currentColor"
-        strokeWidth="1.8"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-      <path
-        d="M7 7l0.9 12.1a1 1 0 0 0 1 .9h6.2a1 1 0 0 0 1-.9L17 7"
-        stroke="currentColor"
-        strokeWidth="1.8"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-      <path d="M10 10.5v6M14 10.5v6" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
-    </svg>
-  );
-}
 
 export default function CatalogoPage() {
   const { session, perfil } = useAuth();
@@ -297,7 +242,6 @@ export default function CatalogoPage() {
   const [subiendoPortada, setSubiendoPortada] = useState(false);
   const [quitandoPortada, setQuitandoPortada] = useState(false);
 
-  const [confirmandoBorrarId, setConfirmandoBorrarId] = useState<string | null>(null);
   const [borrandoId, setBorrandoId] = useState<string | null>(null);
 
   useEffect(() => {
@@ -817,7 +761,6 @@ export default function CatalogoPage() {
     setAvisoAccion(null);
     try {
       await borrarTrackAdmin(track.id);
-      setConfirmandoBorrarId(null);
       setTracks((prev) => prev.filter((t) => t.id !== track.id));
       setAvisoAccion(`"${track.titulo}" se borró del catálogo.`);
       cargarConteoGeneros();
@@ -1477,16 +1420,15 @@ export default function CatalogoPage() {
             distinto en el encabezado que en cada fila y todo se
             correría de nuevo. */}
         {tracksPagina.length > 0 && (
-          <div className="hidden sm:flex items-center gap-x-4 px-5 py-2.5 border-b border-border-soft text-xs font-semibold text-muted uppercase">
+          <div className="hidden sm:flex items-center gap-3 pl-5 pr-3 py-2.5 border-b border-border-soft text-xs font-semibold text-muted uppercase">
             <span className="w-4 shrink-0" aria-hidden="true" />
-            <span className="w-9 shrink-0" aria-hidden="true" />
-            <span className="w-9 shrink-0" aria-hidden="true" />
-            <span className="min-w-[150px] flex-1">Tema</span>
+            <span className="w-12 shrink-0" aria-hidden="true" />
+            <span className="min-w-0 flex-1">Tema</span>
             <span className="w-28 shrink-0 text-center">Género</span>
             <span className="w-16 shrink-0 text-center">BPM</span>
             <span className="w-20 shrink-0 text-center">Tonalidad</span>
             <span className="w-20 shrink-0 text-center">Duración</span>
-            <span className="w-56 shrink-0 text-center">Acciones</span>
+            <span className="w-9 shrink-0" aria-hidden="true" />
           </div>
         )}
 
@@ -1504,7 +1446,7 @@ export default function CatalogoPage() {
               data-fila-track
               className={`flex flex-col border-b border-border-soft last:border-b-0 scroll-mb-20 ${seleccionado ? "bg-cream" : ""}`}
             >
-              <div className="flex flex-wrap items-center gap-x-4 gap-y-2 px-5 py-3.5">
+              <div className="flex items-center gap-3 pl-3 pr-1.5 sm:pl-5 sm:pr-3 py-2">
                 <input
                   type="checkbox"
                   checked={seleccionado}
@@ -1513,158 +1455,123 @@ export default function CatalogoPage() {
                   className="w-4 h-4 accent-accent shrink-0"
                 />
 
+                {/* Toda la fila (portada + texto) reproduce, como en
+                    Spotify (pedido de Edgar, 13/12/2026); las acciones
+                    pasaron al menú "⋮". */}
                 <button
                   type="button"
                   onClick={(e) => reproducir(t, e.currentTarget.closest<HTMLElement>("[data-fila-track]"))}
                   aria-label={
                     !puedeEscucharTrack(t)
-                      ? "Necesitás una suscripción activa para escuchar esto"
+                      ? `${t.titulo}: necesitás una suscripción activa para escucharlo`
                       : esElSonando && player.estado === "sonando"
-                        ? "Pausar"
-                        : "Reproducir preview"
+                        ? `Pausar ${t.titulo}`
+                        : `Reproducir ${t.titulo}`
                   }
-                  title={!puedeEscucharTrack(t) ? "Necesitás una suscripción activa para escuchar esto" : undefined}
-                  className={`shrink-0 w-9 h-9 rounded-full flex items-center justify-center appearance-none border-none cursor-pointer ${
-                    puedeEscucharTrack(t) ? "bg-ink text-cream" : "bg-black/10 dark:bg-white/15 text-muted"
-                  }`}
+                  className="flex-1 min-w-0 flex items-center gap-3 text-left appearance-none bg-transparent border-none p-0 cursor-pointer text-ink"
                 >
-                  {mostrandoSpinner ? (
-                    <span className="text-xs">…</span>
-                  ) : !puedeEscucharTrack(t) ? (
-                    <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor">
-                      <path d="M12 2a4 4 0 0 0-4 4v3H7a1 1 0 0 0-1 1v9a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1v-9a1 1 0 0 0-1-1h-1V6a4 4 0 0 0-4-4Zm-2 7V6a2 2 0 1 1 4 0v3Z" />
-                    </svg>
-                  ) : esElSonando && player.estado === "sonando" ? (
-                    <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor">
-                      <rect x="5" y="4" width="5" height="16" />
-                      <rect x="14" y="4" width="5" height="16" />
-                    </svg>
-                  ) : (
-                    <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor">
-                      <path d="M6 4 L20 12 L6 20 Z" />
-                    </svg>
-                  )}
+                  <PortadaReproducir
+                    path={t.portada_url}
+                    puede={puedeEscucharTrack(t)}
+                    esActual={esElSonando}
+                    sonando={esElSonando && player.estado === "sonando"}
+                    cargando={mostrandoSpinner}
+                  />
+                  <span className="min-w-0 flex-1">
+                    <span className={`block font-semibold text-[15px] truncate ${esElSonando ? "text-accent" : ""}`}>
+                      {t.titulo}
+                    </span>
+                    <span className="block text-[13px] text-muted truncate">
+                      <MarcasFila
+                        favorito={esFavorito(t.id)}
+                        offline={offlineIds.has(t.id)}
+                        trabajando={guardandoOfflineId === t.id || descargando === t.id || borrandoId === t.id}
+                      />
+                      {subtituloTrack(t)}
+                    </span>
+                  </span>
+
+                  <span className="hidden sm:flex justify-center w-28 shrink-0">
+                    {t.generos?.nombre ? (
+                      <span
+                        title={t.generos.nombre}
+                        className={`inline-block max-w-full truncate text-xs font-semibold px-2.5 py-1 rounded-full ${badgeGenero(
+                          iGenero < 0 ? 0 : iGenero,
+                        )}`}
+                      >
+                        {t.generos.nombre}
+                      </span>
+                    ) : (
+                      <span className="text-xs text-muted">—</span>
+                    )}
+                  </span>
+                  <span className="hidden sm:block text-xs text-muted w-16 shrink-0 text-center">
+                    {formatearBpm(t.bpm)} bpm
+                  </span>
+                  <span className="hidden sm:block text-xs text-muted w-20 shrink-0 text-center">
+                    {t.key_armonica ?? "—"}
+                  </span>
+                  <span className="hidden sm:block text-xs text-muted w-20 shrink-0 text-center">
+                    {formatearDuracion(t.duracion_seg)}
+                  </span>
                 </button>
 
-                <Portada
-                  path={t.portada_url}
-                  alt=""
-                  className="hidden sm:block shrink-0 w-9 h-9 rounded-lg object-cover border border-border-soft"
+                <MenuContextualTrack
+                  track={t}
+                  detalle={[
+                    t.generos?.nombre,
+                    t.bpm != null ? `${formatearBpm(t.bpm)} bpm` : null,
+                    t.key_armonica,
+                    formatearDuracion(t.duracion_seg),
+                  ]
+                    .filter(Boolean)
+                    .join(" · ")}
+                  acciones={[
+                    {
+                      clave: "favorito",
+                      etiqueta: esFavorito(t.id)
+                        ? `Quitar de favoritos (${metricasDe(t.id).favoritos})`
+                        : `Marcar como favorito (${metricasDe(t.id).favoritos})`,
+                      icono: esFavorito(t.id) ? "corazonLleno" : "corazon",
+                      resaltado: esFavorito(t.id),
+                      onClick: () => void toggleFavorito(t.id),
+                    },
+                    {
+                      clave: "offline",
+                      etiqueta: offlineIds.has(t.id) ? "Quitar de sin conexión" : "Guardar para escuchar sin conexión",
+                      icono: offlineIds.has(t.id) ? "offlineListo" : "offline",
+                      onClick: () => void toggleOffline(t),
+                    },
+                    // Licencia Simple no descarga (sql/019_tipo_licencia.sql).
+                    ...(esLicenciaDj(perfil)
+                      ? [
+                          {
+                            clave: "bajar",
+                            etiqueta: "Bajar el tema",
+                            icono: "bajar" as const,
+                            onClick: () => void descargarIndividual(t),
+                          },
+                        ]
+                      : []),
+                  ]}
+                  accionesAlFinal={[
+                    ...(puedeEditar
+                      ? [{ clave: "editar", etiqueta: "Editar datos del tema", icono: "editar" as const, onClick: () => abrirEdicion(t) }]
+                      : []),
+                    ...(esAdmin
+                      ? [
+                          {
+                            clave: "borrar",
+                            etiqueta: "Borrar tema",
+                            icono: "borrar" as const,
+                            destructivo: true,
+                            confirmar: "Sí, borrar",
+                            onClick: () => void borrarTrack(t),
+                          },
+                        ]
+                      : []),
+                  ]}
                 />
-
-                <div className="min-w-[150px] flex-1">
-                  <div className="font-semibold text-sm truncate">{t.titulo}</div>
-                  <div className="text-xs text-muted truncate">
-                    {t.remixer ? `Remix: ${t.remixer}` : ""}
-                    {t.remixer && t.artista_original ? " · " : ""}
-                    {t.artista_original ? `Original: ${t.artista_original}` : ""}
-                  </div>
-                </div>
-
-                <div className="hidden sm:flex justify-center w-28 shrink-0">
-                  {t.generos?.nombre ? (
-                    <span
-                      title={t.generos.nombre}
-                      className={`inline-block max-w-full truncate text-xs font-semibold px-2.5 py-1 rounded-full ${badgeGenero(
-                        iGenero < 0 ? 0 : iGenero,
-                      )}`}
-                    >
-                      {t.generos.nombre}
-                    </span>
-                  ) : (
-                    <span className="text-xs text-muted">—</span>
-                  )}
-                </div>
-                <div className="hidden sm:block text-xs text-muted w-16 shrink-0 text-center">
-                  {formatearBpm(t.bpm)} bpm
-                </div>
-                <div className="hidden sm:block text-xs text-muted w-20 shrink-0 text-center">
-                  {t.key_armonica ?? "—"}
-                </div>
-                <div className="hidden sm:block text-xs text-muted w-20 shrink-0 text-center">
-                  {formatearDuracion(t.duracion_seg)}
-                </div>
-
-                {/* Ancho fijo (no shrink/grow) para que esta columna mida
-                    siempre lo mismo sin importar cuántos botones entren
-                    en cada fila (Editar es del dueño o admin, Borrar
-                    solo admin) — así "Tema" (el único flex-1 de la fila)
-                    termina midiendo siempre igual que en el encabezado,
-                    que es lo que los mantiene alineados. Ver el <span>
-                    "Acciones" del encabezado, más arriba, con el mismo
-                    w-56. */}
-                <div className="w-56 shrink-0 flex flex-wrap items-center justify-center gap-2">
-                  <BotonCorazon
-                    activo={esFavorito(t.id)}
-                    cantidad={metricasDe(t.id).favoritos}
-                    onClick={() => void toggleFavorito(t.id)}
-                  />
-                  <BotonOffline
-                    guardado={offlineIds.has(t.id)}
-                    cargando={guardandoOfflineId === t.id}
-                    onClick={() => void toggleOffline(t)}
-                  />
-
-                  {puedeEditar && (
-                    <button
-                      type="button"
-                      onClick={() => abrirEdicion(t)}
-                      aria-label={`Editar ${t.titulo}`}
-                      title="Editar"
-                      className="shrink-0 p-2 flex items-center justify-center rounded-lg border border-border hover:border-ink transition-colors appearance-none bg-transparent cursor-pointer"
-                    >
-                      <IconoEditar />
-                    </button>
-                  )}
-
-                  {/* Licencia Simple no descarga (sql/019_tipo_licencia.sql). */}
-                  {esLicenciaDj(perfil) && (
-                    <button
-                      type="button"
-                      onClick={() => descargarIndividual(t)}
-                      disabled={descargando === t.id}
-                      aria-label={`Bajar ${t.titulo}`}
-                      title="Bajar"
-                      className="shrink-0 p-2 flex items-center justify-center rounded-lg border border-border hover:border-ink transition-colors appearance-none bg-transparent cursor-pointer disabled:opacity-50"
-                    >
-                      {descargando === t.id ? <span className="text-xs px-0.5">…</span> : <IconoBajar />}
-                    </button>
-                  )}
-
-                  {esAdmin && confirmandoBorrarId !== t.id && (
-                    <button
-                      type="button"
-                      onClick={() => setConfirmandoBorrarId(t.id)}
-                      aria-label={`Borrar ${t.titulo}`}
-                      title="Borrar"
-                      className="shrink-0 p-2 flex items-center justify-center rounded-lg border border-border hover:border-accent hover:text-accent transition-colors appearance-none bg-transparent cursor-pointer"
-                    >
-                      <IconoBorrar />
-                    </button>
-                  )}
-                  {esAdmin && confirmandoBorrarId === t.id && (
-                    <div className="shrink-0 flex items-center gap-1.5">
-                      <span className="text-xs text-muted">¿Seguro?</span>
-                      <button
-                        type="button"
-                        onClick={() => borrarTrack(t)}
-                        disabled={borrandoId === t.id}
-                        className="text-xs font-semibold px-2.5 py-2 rounded-lg bg-accent text-white appearance-none border-none cursor-pointer disabled:opacity-60"
-                      >
-                        {borrandoId === t.id ? "…" : "Sí, borrar"}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setConfirmandoBorrarId(null)}
-                        disabled={borrandoId === t.id}
-                        className="text-xs text-muted hover:text-ink appearance-none bg-transparent border-none cursor-pointer disabled:opacity-60"
-                      >
-                        No
-                      </button>
-                    </div>
-                  )}
-                  <MenuContextualTrack track={t} />
-                </div>
               </div>
             </div>
           );

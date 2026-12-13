@@ -1,182 +1,298 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { usePlayer, type TrackCola } from "../lib/player";
 import { useGuardarPlaylist, ModalGuardarPlaylist } from "../lib/guardarPlaylist";
+import { cerrarConAtras } from "./AvisoSalirConAtras";
+import Portada from "./Portada";
 
 function IconoPuntos() {
   return (
-    <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-      <circle cx="12" cy="5" r="1.8" />
-      <circle cx="12" cy="12" r="1.8" />
-      <circle cx="12" cy="19" r="1.8" />
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+      <circle cx="12" cy="5" r="1.9" />
+      <circle cx="12" cy="12" r="1.9" />
+      <circle cx="12" cy="19" r="1.9" />
     </svg>
   );
 }
 
-function ItemMenu({
-  onClick,
-  children,
-  destructivo = false,
-}: {
-  onClick: () => void;
-  children: React.ReactNode;
-  destructivo?: boolean;
-}) {
+export type IconoAccion =
+  | "corazon"
+  | "corazonLleno"
+  | "offline"
+  | "offlineListo"
+  | "bajar"
+  | "editar"
+  | "borrar"
+  | "cola"
+  | "playlist"
+  | "crear"
+  | "quitar";
+
+function IconoHoja({ icono }: { icono: IconoAccion }) {
+  const p = {
+    stroke: "currentColor",
+    strokeWidth: 1.8,
+    strokeLinecap: "round" as const,
+    strokeLinejoin: "round" as const,
+    fill: "none",
+  };
+  let cuerpo: React.ReactNode;
+  switch (icono) {
+    case "corazon":
+    case "corazonLleno":
+      cuerpo = (
+        <path
+          d="M12 21s-6.7-4.3-9.3-8.1C.6 9.8 1.6 5.6 5 4.3c2.1-.8 4.4 0 5.7 1.7l1.3 1.7 1.3-1.7c1.3-1.7 3.6-2.5 5.7-1.7 3.4 1.3 4.4 5.5 2.3 8.6C18.7 16.7 12 21 12 21Z"
+          {...p}
+          fill={icono === "corazonLleno" ? "currentColor" : "none"}
+        />
+      );
+      break;
+    case "offline":
+    case "offlineListo":
+      cuerpo = (
+        <>
+          <path d="M7 17a4.5 4.5 0 0 1-.6-8.96A5.5 5.5 0 0 1 17.3 9.2 4 4 0 0 1 17 17H7Z" {...p} />
+          {icono === "offlineListo" ? (
+            <path d="m9.5 13 2 2 3.5-3.5" {...p} />
+          ) : (
+            <path d="M12 10.5v5M9.8 13.3l2.2 2.2 2.2-2.2" {...p} />
+          )}
+        </>
+      );
+      break;
+    case "bajar":
+      cuerpo = (
+        <>
+          <path d="M12 4v11.5" {...p} />
+          <path d="M7.5 11.5 12 16l4.5-4.5" {...p} />
+          <path d="M5 19.5h14" {...p} />
+        </>
+      );
+      break;
+    case "editar":
+      cuerpo = <path d="M4 20h4L19 9a2.1 2.1 0 0 0-3-3L5 17v3Z M14 7l3 3" {...p} />;
+      break;
+    case "borrar":
+      cuerpo = <path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3" {...p} />;
+      break;
+    case "cola":
+      cuerpo = <path d="M4 6h12M4 12h12M4 18h7M17 15v6M14 18h6" {...p} />;
+      break;
+    case "playlist":
+      cuerpo = <path d="M4 6h11M4 11h11M4 16h6M17 19V9l3-1M17 19a2 2 0 1 1-2-2 2 2 0 0 1 2 2" {...p} />;
+      break;
+    case "crear":
+      cuerpo = <path d="M12 5v14M5 12h14" {...p} />;
+      break;
+    case "quitar":
+      cuerpo = <path d="M6 6l12 12M18 6 6 18" {...p} />;
+      break;
+  }
   return (
-    <button
-      type="button"
-      onClick={onClick}
-      className={`w-full text-left px-4 py-2.5 text-sm font-medium appearance-none bg-transparent border-none cursor-pointer hover:bg-cream ${
-        destructivo ? "text-accent" : "text-ink"
-      }`}
-    >
-      {children}
-    </button>
+    <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true">
+      {cuerpo}
+    </svg>
   );
 }
 
-const ANCHO_MENU = 230;
-const MARGEN_VIEWPORT = 8;
-const ALTO_ESTIMADO_MENU = 180;
+/** Una opción de la hoja. `confirmar` (p.ej. "Sí, borrar") pide un
+ * segundo toque antes de ejecutarla. */
+export interface AccionHoja {
+  clave: string;
+  etiqueta: string;
+  icono: IconoAccion;
+  onClick: () => void;
+  destructivo?: boolean;
+  resaltado?: boolean;
+  confirmar?: string;
+}
+
+/** Segunda línea de una fila de tema: artista original y remixer. */
+export function subtituloTrack(t: {
+  artista_original: string | null;
+  remixer: string | null;
+  perfiles?: { nombre_dj: string | null } | null;
+}): string {
+  const partes = [t.artista_original, t.remixer ? `Remix ${t.remixer}` : null].filter(Boolean);
+  if (partes.length > 0) return partes.join(" · ");
+  return t.perfiles?.nombre_dj ?? "—";
+}
 
 /**
- * Botón "⋮" con las acciones rápidas de un track: sumarlo a la cola,
- * mandarlo a una playlist (existente o nueva), y — solo cuando esta fila
- * vive dentro del panel "A continuación" (ver BarraReproductor en
- * AppShell) — sacarlo de la cola. Un solo componente reutilizado en
- * ListaTracks, CatalogoPage y el panel de cola, para no repetir el mismo
- * menú tres veces con lógica ligeramente distinta cada vez.
+ * Botón "⋮" de cada tema. Al tocarlo se abre una hoja desde abajo (como
+ * en Spotify, a pedido de Edgar el 13/12/2026) con la portada, el título
+ * y el artista arriba, y debajo todas las opciones: las que pasa quien
+ * lo usa en `acciones` (favorito, sin conexión, bajar…), las de
+ * cola/playlist que son iguales en todos lados, y al final
+ * `accionesAlFinal` (editar, borrar).
  *
- * El desplegable se dibuja en un portal a document.body (en vez de un
- * simple `absolute` dentro de este mismo div) porque tanto la fila de
- * ListaTracks/CatalogoPage como el panel "A continuación" tienen
- * `overflow-hidden` en un contenedor ancestro (para redondear las
- * esquinas) — eso recortaba el menú en celular (reportado por Edgar: se
- * veía "jar a la cola" en vez de "Agregar a la cola"). Al vivir en el
- * body, ningún contenedor lo recorta, y la posición se calcula a mano
- * desde `getBoundingClientRect()` del botón, siempre dentro del viewport.
+ * Se dibuja en un portal a document.body para que ningún contenedor con
+ * overflow-hidden la recorte, y el "atrás" del celular la cierra (ver
+ * cerrarConAtras en AvisoSalirConAtras) en vez de preguntar si salir.
  */
 export default function MenuContextualTrack({
   track,
   enCola = false,
   onQuitarDeCola,
+  acciones = [],
+  accionesAlFinal = [],
+  detalle,
 }: {
-  track: TrackCola;
-  /** true cuando esta fila es parte del panel "A continuación" — cambia
-   * qué opciones tiene sentido mostrar (acá no se ofrece "agregar a la
-   * cola": ya está en ella). */
+  track: TrackCola & { perfiles?: { nombre_dj: string | null } | null };
+  /** true cuando esta fila es parte del panel "A continuación" (o del
+   * reproductor expandido) — ahí no se ofrece "agregar a la cola". */
   enCola?: boolean;
   onQuitarDeCola?: () => void;
+  acciones?: AccionHoja[];
+  accionesAlFinal?: AccionHoja[];
+  /** Línea chica bajo el artista (género · BPM · tonalidad · duración). */
+  detalle?: string;
 }) {
   const [abierto, setAbierto] = useState(false);
-  const [pos, setPos] = useState<{ top: number; left: number } | null>(null);
-  const botonRef = useRef<HTMLButtonElement>(null);
-  const menuRef = useRef<HTMLDivElement>(null);
+  const [confirmando, setConfirmando] = useState<string | null>(null);
   const player = usePlayer();
   const guardarPlaylist = useGuardarPlaylist();
 
-  function calcularPosicion() {
-    const btn = botonRef.current;
-    if (!btn) return;
-    const r = btn.getBoundingClientRect();
-    let left = r.right - ANCHO_MENU;
-    left = Math.max(MARGEN_VIEWPORT, Math.min(left, window.innerWidth - ANCHO_MENU - MARGEN_VIEWPORT));
-    let top = r.bottom + 4;
-    if (top + ALTO_ESTIMADO_MENU > window.innerHeight - MARGEN_VIEWPORT) {
-      top = Math.max(MARGEN_VIEWPORT, r.top - ALTO_ESTIMADO_MENU - 4);
-    }
-    setPos({ top, left });
-  }
-
-  useLayoutEffect(() => {
+  useEffect(() => {
     if (!abierto) return;
-    calcularPosicion();
-    function alMoverse() {
-      calcularPosicion();
+    const sacar = cerrarConAtras(() => setAbierto(false));
+    function alApretarTecla(e: KeyboardEvent) {
+      if (e.key === "Escape") setAbierto(false);
     }
-    // capture:true para enterarse de scroll en CUALQUIER contenedor
-    // ancestro (p. ej. el panel "A continuación", que scrollea con
-    // overflow-y-auto), no solo scroll de la ventana.
-    window.addEventListener("scroll", alMoverse, true);
-    window.addEventListener("resize", alMoverse);
+    document.addEventListener("keydown", alApretarTecla);
     return () => {
-      window.removeEventListener("scroll", alMoverse, true);
-      window.removeEventListener("resize", alMoverse);
+      sacar();
+      document.removeEventListener("keydown", alApretarTecla);
     };
   }, [abierto]);
 
-  useEffect(() => {
-    if (!abierto) return;
-    function alTocarFuera(e: MouseEvent) {
-      const destino = e.target as Node;
-      const dentroDelBoton = botonRef.current?.contains(destino);
-      const dentroDelMenu = menuRef.current?.contains(destino);
-      if (!dentroDelBoton && !dentroDelMenu) {
-        setAbierto(false);
-      }
-    }
-    document.addEventListener("mousedown", alTocarFuera);
-    return () => document.removeEventListener("mousedown", alTocarFuera);
-  }, [abierto]);
+  const comunes: AccionHoja[] = [
+    ...(!enCola
+      ? [
+          {
+            clave: "cola",
+            etiqueta: "Agregar a la cola",
+            icono: "cola" as const,
+            onClick: () => player.agregarACola([track]),
+          },
+        ]
+      : []),
+    {
+      clave: "playlist",
+      etiqueta: "Agregar a playlist",
+      icono: "playlist",
+      onClick: () => void guardarPlaylist.abrir([track.id]),
+    },
+    {
+      clave: "crearPlaylist",
+      etiqueta: "Crear playlist desde este tema",
+      icono: "crear",
+      onClick: () => void guardarPlaylist.abrir([track.id], track.titulo),
+    },
+    ...(enCola && onQuitarDeCola
+      ? [
+          {
+            clave: "quitarCola",
+            etiqueta: "Sacar de la cola",
+            icono: "quitar" as const,
+            onClick: onQuitarDeCola,
+            destructivo: true,
+          },
+        ]
+      : []),
+  ];
+  const todas = [...acciones, ...comunes, ...accionesAlFinal];
 
   return (
     <div className="relative shrink-0">
       <button
-        ref={botonRef}
         type="button"
-        onClick={() => setAbierto((v) => !v)}
+        onClick={(e) => {
+          e.stopPropagation();
+          setConfirmando(null);
+          setAbierto(true);
+        }}
         aria-label={`Más opciones para ${track.titulo}`}
         title="Más opciones"
-        className="w-8 h-8 flex items-center justify-center rounded-lg appearance-none bg-transparent border-none cursor-pointer text-muted hover:text-ink"
+        className="w-9 h-9 flex items-center justify-center rounded-lg appearance-none bg-transparent border-none cursor-pointer text-muted hover:text-ink"
       >
         <IconoPuntos />
       </button>
 
       {abierto &&
-        pos &&
         createPortal(
-          <div
-            ref={menuRef}
-            style={{ position: "fixed", top: pos.top, left: pos.left, width: ANCHO_MENU }}
-            className="z-50 bg-card border border-border-soft rounded-xl shadow-lg py-1.5 overflow-hidden"
-          >
-            {!enCola && (
-              <ItemMenu
-                onClick={() => {
-                  player.agregarACola([track]);
-                  setAbierto(false);
-                }}
-              >
-                Agregar a la cola
-              </ItemMenu>
-            )}
-            <ItemMenu
-              onClick={() => {
-                setAbierto(false);
-                void guardarPlaylist.abrir([track.id]);
-              }}
+          <div className="fixed inset-0 z-[60] flex flex-col justify-end sm:justify-center sm:items-center">
+            <div className="absolute inset-0 bg-black/55" onClick={() => setAbierto(false)} aria-hidden="true" />
+            <div
+              role="dialog"
+              aria-modal="true"
+              aria-label={`Opciones de ${track.titulo}`}
+              className="relative w-full sm:max-w-md bg-card text-ink rounded-t-2xl sm:rounded-2xl shadow-2xl max-h-[85vh] overflow-y-auto pb-[max(0.75rem,env(safe-area-inset-bottom))]"
             >
-              Agregar a playlist
-            </ItemMenu>
-            <ItemMenu
-              onClick={() => {
-                setAbierto(false);
-                void guardarPlaylist.abrir([track.id], track.titulo);
-              }}
-            >
-              Crear playlist desde este tema
-            </ItemMenu>
-            {enCola && onQuitarDeCola && (
-              <ItemMenu
-                destructivo
-                onClick={() => {
-                  onQuitarDeCola();
-                  setAbierto(false);
-                }}
-              >
-                Sacar de la cola
-              </ItemMenu>
-            )}
+              <div className="flex justify-center pt-2.5 sm:hidden" aria-hidden="true">
+                <span className="w-10 h-1 rounded-full bg-border" />
+              </div>
+              <div className="flex items-center gap-3 px-5 pt-3 pb-4 border-b border-border-soft">
+                <Portada
+                  path={track.portada_url}
+                  alt=""
+                  className="w-14 h-14 rounded-lg object-cover shrink-0 border border-border-soft"
+                />
+                <div className="min-w-0 flex-1">
+                  <div className="font-semibold text-base truncate">{track.titulo}</div>
+                  <div className="text-sm text-muted truncate">{subtituloTrack(track)}</div>
+                  {detalle && <div className="text-xs text-muted-2 truncate mt-0.5">{detalle}</div>}
+                </div>
+              </div>
+              <div className="py-1.5">
+                {todas.map((a) =>
+                  confirmando === a.clave ? (
+                    <div key={a.clave} className="flex items-center gap-3 px-5 py-3">
+                      <span className="flex-1 text-sm text-muted">¿Seguro?</span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setAbierto(false);
+                          a.onClick();
+                        }}
+                        className="text-sm font-semibold px-3.5 py-2 rounded-lg bg-accent text-white appearance-none border-none cursor-pointer"
+                      >
+                        {a.confirmar}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setConfirmando(null)}
+                        className="text-sm text-muted px-2 py-2 appearance-none bg-transparent border-none cursor-pointer"
+                      >
+                        No
+                      </button>
+                    </div>
+                  ) : (
+                    <button
+                      key={a.clave}
+                      type="button"
+                      onClick={() => {
+                        if (a.confirmar) {
+                          setConfirmando(a.clave);
+                          return;
+                        }
+                        setAbierto(false);
+                        a.onClick();
+                      }}
+                      className={`w-full flex items-center gap-4 px-5 py-3 text-left text-[15px] font-medium appearance-none bg-transparent border-none cursor-pointer hover:bg-cream active:bg-cream ${
+                        a.destructivo ? "text-accent" : a.resaltado ? "text-accent-pink" : "text-ink"
+                      }`}
+                    >
+                      <span className={a.destructivo || a.resaltado ? "" : "text-muted"}>
+                        <IconoHoja icono={a.icono} />
+                      </span>
+                      <span className="flex-1">{a.etiqueta}</span>
+                    </button>
+                  ),
+                )}
+              </div>
+            </div>
           </div>,
           document.body,
         )}
