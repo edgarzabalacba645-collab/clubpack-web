@@ -1035,6 +1035,19 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
         pausarSilencioTimeoutRef.current = setTimeout(() => {
           pausarSilencioTimeoutRef.current = null;
           if (!wsRef.current?.isPlaying()) {
+            // PAUSA DEL SISTEMA CON EL CELULAR BLOQUEADO (13/12/2026, Edgar:
+            // una llamada pausó la música y al cortar, play no la retomaba;
+            // arrancaba sola recién al desbloquear). Una llamada u otra app
+            // que toma el audio pausa a Chrome, y Chrome mismo la retoma
+            // cuando Android le devuelve el audio al cortar. Pero si acá
+            // pedimos play() mientras tanto (el reintento de pausa
+            // fantasma), Android rechaza ese pedido desde segundo plano y
+            // Chrome da la sesión por terminada: ya no la retoma, y el play
+            // queda colgado hasta que la app vuelve a estar a la vista.
+            // Por eso, con la página oculta y una pausa que no pedimos,
+            // no se toca nada (ni el tema ni el silencio): se deja que
+            // Chrome la retome solo.
+            if (!fuePausaIntencional && !enPausaBlanda && document.visibilityState === "hidden") return;
             audioSilencioRef.current?.pause();
             if (!fuePausaIntencional && modoContinuoRef.current && !enPausaBlanda) {
               if (intentosPausaFantasmaRef.current < LIMITE_REINTENTOS_PAUSA_FANTASMA) {
