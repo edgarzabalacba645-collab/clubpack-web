@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useOutletContext, useSearchParams } from "react-router-dom";
 import type { AppShellContext } from "../components/AppShell";
 import CarruselHorizontal from "../components/CarruselHorizontal";
@@ -130,6 +130,8 @@ export default function CatalogoPage() {
 
   const [busqueda, setBusqueda] = useState(() => searchParams.get("q") ?? "");
   const [generoId, setGeneroId] = useState("");
+  const marcaPillsRef = useRef<HTMLDivElement>(null);
+  const barraPillsRef = useRef<HTMLDivElement>(null);
   const [bpmMin, setBpmMin] = useState("");
   const [bpmMax, setBpmMax] = useState("");
   const [key, setKey] = useState("");
@@ -431,11 +433,30 @@ export default function CatalogoPage() {
   // texto: si quedó algo escrito de antes, se limpia solo — si no, al
   // tocar otro género salían "0 temas" sin que se notara por qué. BPM y
   // tonalidad quedan como estaban: esos sí se combinan con el género.
-  function elegirGenero(id: string) {
+  function elegirGenero(id: string, desdePills = false) {
     setGeneroId(id);
     if (busqueda) setBusqueda("");
     if (searchParams.has("q")) setSearchParams({}, { replace: true });
+    // Si se eligió desde la fila fija mientras se estaba abajo de todo,
+    // volver al principio de la lista (donde empieza el género nuevo).
+    const marca = marcaPillsRef.current;
+    if (desdePills && marca) {
+      const yMarca = marca.getBoundingClientRect().top + window.scrollY - 64 - 8;
+      if (window.scrollY > yMarca + 4) window.scrollTo({ top: Math.max(0, yMarca), behavior: "smooth" });
+    }
   }
+
+  // El género elegido siempre a la vista dentro de la fila de pills.
+  useEffect(() => {
+    const barra = barraPillsRef.current;
+    const pill = barra?.querySelector<HTMLElement>(`[data-genero="${generoId}"]`);
+    if (!barra || !pill) return;
+    // La barra es sticky (posicionada): offsetLeft ya es relativo a ella.
+    const izq = pill.offsetLeft;
+    if (izq < barra.scrollLeft || izq + pill.offsetWidth > barra.scrollLeft + barra.clientWidth) {
+      barra.scrollTo({ left: Math.max(0, izq - 16), behavior: "smooth" });
+    }
+  }, [generoId]);
 
   function limpiarFiltros() {
     setBusqueda("");
@@ -1050,15 +1071,21 @@ export default function CatalogoPage() {
         </p>
       )}
 
-      {/* Pills de género — compactas: en celular una sola fila que se
-          desliza a lo ancho (sin barra visible), en pantallas más grandes
-          se acomodan en varias filas. Alfabéticas y sin los géneros vacíos
-          (ver generosPills). */}
+      {/* Pills de género — una sola fila que se desliza a lo ancho (sin
+          barra visible), alfabéticas y sin los géneros vacíos (ver
+          generosPills). Queda fija debajo del encabezado al bajar por la
+          lista (pedido de Edgar, 13/12/2026), para cambiar de género sin
+          volver arriba de todo. */}
+      {generosPills.length > 0 && <div ref={marcaPillsRef} className="-mb-8 h-0" aria-hidden="true" />}
       {generosPills.length > 0 && (
-        <div className="-mt-2 -mx-4 px-4 sm:mx-0 sm:px-0 flex sm:flex-wrap gap-1.5 overflow-x-auto sm:overflow-visible scrollbar-hide">
+        <div
+          ref={barraPillsRef}
+          className="sticky top-16 z-[15] -mt-2 -mx-4 px-4 sm:-mx-6 sm:px-6 lg:-mx-8 lg:px-8 py-2 bg-cream flex gap-1.5 overflow-x-auto scrollbar-hide"
+        >
           <button
             type="button"
-            onClick={() => elegirGenero("")}
+            data-genero=""
+            onClick={() => elegirGenero("", true)}
             className={`shrink-0 text-xs font-semibold px-3 py-1.5 rounded-full appearance-none cursor-pointer transition-colors ${
               generoId === "" ? "border-none bg-ink text-cream" : "bg-card border border-border text-body hover:border-ink"
             }`}
@@ -1069,7 +1096,8 @@ export default function CatalogoPage() {
             <button
               key={g.id}
               type="button"
-              onClick={() => elegirGenero(g.id === generoId ? "" : g.id)}
+              data-genero={g.id}
+              onClick={() => elegirGenero(g.id === generoId ? "" : g.id, true)}
               className={`shrink-0 text-xs font-semibold px-3 py-1.5 rounded-full appearance-none border-none cursor-pointer transition-colors whitespace-nowrap ${
                 generoId === g.id ? "bg-accent text-white" : badgeGenero(i)
               }`}

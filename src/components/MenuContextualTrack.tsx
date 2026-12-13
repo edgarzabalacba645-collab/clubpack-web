@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { usePlayer, type TrackCola } from "../lib/player";
 import { useGuardarPlaylist, ModalGuardarPlaylist } from "../lib/guardarPlaylist";
@@ -154,18 +154,108 @@ export default function MenuContextualTrack({
   const player = usePlayer();
   const guardarPlaylist = useGuardarPlaylist();
 
+  // Cuánto se arrastró la hoja hacia abajo con el dedo (px), y si está
+  // en la animación de salida.
+  const [arrastre, setArrastre] = useState(0);
+  const [saliendo, setSaliendo] = useState(false);
+  const [entro, setEntro] = useState(false);
+  const hojaRef = useRef<HTMLDivElement>(null);
+
+  function cerrarAnimado() {
+    setSaliendo(true);
+    window.setTimeout(() => setAbierto(false), 180);
+  }
+
   useEffect(() => {
     if (!abierto) return;
-    const sacar = cerrarConAtras(() => setAbierto(false));
+    const marco = requestAnimationFrame(() => setEntro(true));
+
+    // Que la página quede donde estaba al cerrar la hoja (Edgar,
+    // 13/12/2026: cerrarla con atrás lo mandaba arriba de todo). El
+    // "atrás" vuelve a la entrada de resguardo de AvisoSalirConAtras, y
+    // el navegador le ponía el scroll que tenía cuando se creó (arriba).
+    // Mientras la hoja está abierta, el navegador no toca el scroll; al
+    // cerrarla con atrás se vuelve a la posición de antes por las dudas.
+    const yAntes = window.scrollY;
+    const restauracionAntes = window.history.scrollRestoration;
+    window.history.scrollRestoration = "manual";
+    // La página de atrás no se mueve mientras la hoja está abierta.
+    const overflowAntes = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+
+    const cierre = { conAtras: false };
+    const sacar = cerrarConAtras(() => {
+      cierre.conAtras = true;
+      setAbierto(false);
+    });
     function alApretarTecla(e: KeyboardEvent) {
       if (e.key === "Escape") setAbierto(false);
     }
     document.addEventListener("keydown", alApretarTecla);
     return () => {
+      cancelAnimationFrame(marco);
       sacar();
       document.removeEventListener("keydown", alApretarTecla);
+      document.body.style.overflow = overflowAntes;
+      window.setTimeout(() => {
+        if (cierre.conAtras && Math.abs(window.scrollY - yAntes) > 2) window.scrollTo(0, yAntes);
+        window.history.scrollRestoration = restauracionAntes;
+      }, 50);
     };
   }, [abierto]);
+
+  // Deslizar hacia abajo para cerrar (como en Spotify). Listeners a mano
+  // con passive:false para poder frenar el scroll de la página mientras
+  // se arrastra. Solo arrastra si la lista de opciones está arriba de
+  // todo; si no, el dedo hace scroll adentro de la hoja.
+  useEffect(() => {
+    const hoja = hojaRef.current;
+    if (!abierto || !hoja) return;
+    let yInicio: number | null = null;
+    let tInicio = 0;
+    let dy = 0;
+    function inicio(e: TouchEvent) {
+      if (hoja!.scrollTop > 0) {
+        yInicio = null;
+        return;
+      }
+      yInicio = e.touches[0].clientY;
+      tInicio = performance.now();
+      dy = 0;
+    }
+    function mover(e: TouchEvent) {
+      if (yInicio == null) return;
+      dy = e.touches[0].clientY - yInicio;
+      if (dy > 0) {
+        e.preventDefault();
+        setArrastre(dy);
+      } else {
+        setArrastre(0);
+      }
+    }
+    function fin() {
+      if (yInicio == null) return;
+      const rapido = dy > 40 && dy / Math.max(1, performance.now() - tInicio) > 0.5;
+      yInicio = null;
+      if (dy > Math.min(140, hoja!.offsetHeight * 0.3) || rapido) {
+        cerrarAnimado();
+      } else {
+        setArrastre(0);
+      }
+    }
+    hoja.addEventListener("touchstart", inicio, { passive: true });
+    hoja.addEventListener("touchmove", mover, { passive: false });
+    hoja.addEventListener("touchend", fin);
+    hoja.addEventListener("touchcancel", fin);
+    return () => {
+      hoja.removeEventListener("touchstart", inicio);
+      hoja.removeEventListener("touchmove", mover);
+      hoja.removeEventListener("touchend", fin);
+      hoja.removeEventListener("touchcancel", fin);
+    };
+  }, [abierto]);
+
+  const desplazamiento = saliendo || !entro ? "100%" : `${arrastre}px`;
 
   const comunes: AccionHoja[] = [
     ...(!enCola
@@ -211,6 +301,9 @@ export default function MenuContextualTrack({
         onClick={(e) => {
           e.stopPropagation();
           setConfirmando(null);
+          setArrastre(0);
+          setSaliendo(false);
+          setEntro(false);
           setAbierto(true);
         }}
         aria-label={`Más opciones para ${track.titulo}`}
@@ -222,17 +315,37 @@ export default function MenuContextualTrack({
 
       {abierto &&
         createPortal(
-          <div className="fixed inset-0 z-[60] flex flex-col justify-end sm:justify-center sm:items-center">
-            <div className="absolute inset-0 bg-black/55" onClick={() => setAbierto(false)} aria-hidden="true" />
+          <div
+            className="fixed inset-0 z-[60] flex flex-col justify-end sm:justify-center sm:items-center"
+            // El portal sigue siendo hijo de esta fila para React: sin
+            // esto, un toque en la hoja llegaría a los clicks de la fila.
+            onClick={(e) => e.stopPropagation()}
+          >
             <div
+              className="absolute inset-0 bg-black/55 transition-opacity duration-200"
+              style={{ opacity: saliendo || !entro ? 0 : 1 }}
+              onClick={cerrarAnimado}
+              aria-hidden="true"
+            />
+            <div
+              ref={hojaRef}
               role="dialog"
               aria-modal="true"
               aria-label={`Opciones de ${track.titulo}`}
-              className="relative w-full sm:max-w-md bg-card text-ink rounded-t-2xl sm:rounded-2xl shadow-2xl max-h-[85vh] overflow-y-auto pb-[max(0.75rem,env(safe-area-inset-bottom))]"
+              style={{
+                transform: `translateY(${desplazamiento})`,
+                transition: arrastre > 0 && !saliendo ? "none" : "transform 200ms ease-out",
+              }}
+              className="relative w-full sm:max-w-md bg-card text-ink rounded-t-2xl sm:rounded-2xl shadow-2xl max-h-[85vh] overflow-y-auto overscroll-contain pb-[max(0.75rem,env(safe-area-inset-bottom))]"
             >
-              <div className="flex justify-center pt-2.5 sm:hidden" aria-hidden="true">
+              <button
+                type="button"
+                onClick={cerrarAnimado}
+                aria-label="Cerrar opciones"
+                className="w-full flex justify-center pt-2.5 pb-1 sm:hidden appearance-none bg-transparent border-none cursor-pointer"
+              >
                 <span className="w-10 h-1 rounded-full bg-border" />
-              </div>
+              </button>
               <div className="flex items-center gap-3 px-5 pt-3 pb-4 border-b border-border-soft">
                 <Portada
                   path={track.portada_url}
