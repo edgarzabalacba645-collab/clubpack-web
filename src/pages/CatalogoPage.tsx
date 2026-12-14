@@ -27,6 +27,7 @@ import { useConfiguracionCatalogo } from "../lib/configCatalogo";
 import { usePlayer } from "../lib/player";
 import { useFavoritos } from "../lib/favoritos";
 import { AVISO_OFFLINE_POR_LISTA, guardarOffline, listarEstadoOffline, obtenerUrlReproduccion, onCambioOffline, quitarOffline } from "../lib/offline";
+import { mostrarAviso } from "../lib/avisos";
 import Portada from "../components/Portada";
 import BotonCorazon from "../components/BotonCorazon";
 import MenuContextualTrack, { subtituloTrack } from "../components/MenuContextualTrack";
@@ -241,7 +242,8 @@ export default function CatalogoPage() {
   // playlist, ver RLS de playlist_tracks). "" en playlistDestino significa
   // "crear una nueva", cualquier otro valor es el id de una ya existente.
   const [playlistsPropias, setPlaylistsPropias] = useState<{ id: string; nombre: string }[]>([]);
-  const [playlistDestino, setPlaylistDestino] = useState("");
+  const [playlistDestinoElegido, setPlaylistDestino] = useState("");
+  const playlistDestino = playlistDestinoElegido;
   const [avisoAccion, setAvisoAccion] = useState<string | null>(null);
 
   const [editando, setEditando] = useState<TrackFila | null>(null);
@@ -664,7 +666,11 @@ export default function CatalogoPage() {
     }
   }
 
-  async function guardarComoPlaylist() {
+  /** `destinoElegido`: al elegir una lista existente en el selector se
+   * agrega directo, sin otro toque de confirmar (pedido de Edgar,
+   * 14/12/2026), y el resultado sale como mensaje emergente. */
+  async function guardarComoPlaylist(destinoElegido?: string) {
+    const playlistDestino = destinoElegido ?? playlistDestinoElegido;
     if (!session || seleccion.size === 0) return;
     if (!playlistDestino && !nombrePlaylist.trim()) return;
     // Chequeo propio ANTES de intentar el insert: si la cuenta no tiene
@@ -697,7 +703,7 @@ export default function CatalogoPage() {
         const nuevos = [...seleccion].filter((id) => !idsExistentes.has(id));
 
         if (nuevos.length === 0) {
-          setAvisoAccion(`Todos los temas seleccionados ya estaban en "${nombreDestino}".`);
+          mostrarAviso(`Todos los temas seleccionados ya estaban en "${nombreDestino}".`);
         } else {
           const filas: PlaylistTrackInsert[] = nuevos.map((trackId, i) => ({
             playlist_id: playlistDestino,
@@ -708,7 +714,7 @@ export default function CatalogoPage() {
           if (errTracks) throw new Error(errTracks.message);
 
           const salteados = seleccion.size - nuevos.length;
-          setAvisoAccion(
+          mostrarAviso(
             salteados > 0
               ? `Se agregaron ${nuevos.length} tema(s) a "${nombreDestino}" (${salteados} ya estaban).`
               : `Se agregaron ${nuevos.length} tema(s) a "${nombreDestino}".`,
@@ -734,7 +740,7 @@ export default function CatalogoPage() {
         const { error: errTracks } = await supabase.from("playlist_tracks").insert(filas);
         if (errTracks) throw new Error(errTracks.message);
 
-        setAvisoAccion(`Playlist "${playlist.nombre}" creada con ${filas.length} tracks.`);
+        mostrarAviso(`Playlist "${playlist.nombre}" creada con ${filas.length} temas.`);
       }
 
       setMostrarFormPlaylist(false);
@@ -1741,10 +1747,16 @@ export default function CatalogoPage() {
 
             {playlistsPropias.length > 0 && (
               <div className="flex flex-col gap-1">
-                <label className="text-xs font-semibold text-body">Destino</label>
+                <label className="text-xs font-semibold text-body">
+                  {guardandoPlaylist ? "Agregando…" : "Elegí una lista y se agrega al toque"}
+                </label>
                 <select
                   value={playlistDestino}
-                  onChange={(e) => setPlaylistDestino(e.target.value)}
+                  onChange={(e) => {
+                    setPlaylistDestino(e.target.value);
+                    if (e.target.value) void guardarComoPlaylist(e.target.value);
+                  }}
+                  disabled={guardandoPlaylist}
                   className="px-3 py-2.5 rounded-lg border border-border text-sm bg-cream-soft"
                 >
                   <option value="">— Nueva playlist —</option>
@@ -1788,7 +1800,7 @@ export default function CatalogoPage() {
               </button>
               <button
                 type="button"
-                onClick={guardarComoPlaylist}
+                onClick={() => void guardarComoPlaylist()}
                 disabled={guardandoPlaylist || (!playlistDestino && !nombrePlaylist.trim())}
                 className="text-sm font-semibold px-4 py-2 rounded-lg bg-accent text-white appearance-none border-none cursor-pointer disabled:opacity-60"
               >

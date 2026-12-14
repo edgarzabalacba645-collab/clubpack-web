@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { usePlayer, type TrackCola } from "../lib/player";
 import { useGuardarPlaylist, ModalGuardarPlaylist } from "../lib/guardarPlaylist";
+import { mostrarAviso } from "../lib/avisos";
 import { cerrarConAtras } from "./AvisoSalirConAtras";
 import Portada from "./Portada";
 import { compartirEnlace, enlaceTema } from "../lib/compartir";
@@ -171,8 +172,10 @@ export default function MenuContextualTrack({
   const guardarPlaylist = useGuardarPlaylist();
   // Aviso chico al lado del ⋮ cuando, en vez del menú de compartir del
   // celular, se copió el enlace del tema.
-  const [avisoCompartir, setAvisoCompartir] = useState<string | null>(null);
-  const [avisoHoja, setAvisoHoja] = useState<string | null>(null);
+  // Avisos como mensaje emergente (lib/avisos.tsx): el globito pegado a
+  // los tres puntos quedaba recortado dentro de la tarjeta del tema.
+  const setAvisoCompartir = (texto: string) => mostrarAviso(texto, texto.includes("http") ? 10000 : 3500);
+  const setAvisoHoja = (texto: string) => mostrarAviso(texto, 6000);
 
   async function compartirTema() {
     const url = enlaceTema(track.id);
@@ -446,43 +449,6 @@ export default function MenuContextualTrack({
           </div>,
           document.body,
         )}
-
-      {avisoCompartir && (
-        <div className="absolute right-0 top-full mt-1 z-30 bg-ink text-cream text-xs font-medium rounded-lg px-3 py-2 max-w-[260px] break-all shadow-lg">
-          {avisoCompartir}
-          <button
-            type="button"
-            onClick={() => setAvisoCompartir(null)}
-            className="ml-2 underline appearance-none bg-transparent border-none cursor-pointer text-cream"
-          >
-            Ok
-          </button>
-        </div>
-      )}
-      {avisoHoja && (
-        <div className="absolute right-0 top-full mt-1 z-30 bg-ink text-cream text-xs font-medium rounded-lg px-3 py-2 max-w-[260px] break-words shadow-lg">
-          {avisoHoja}
-          <button
-            type="button"
-            onClick={() => setAvisoHoja(null)}
-            className="ml-2 underline appearance-none bg-transparent border-none cursor-pointer text-cream"
-          >
-            Ok
-          </button>
-        </div>
-      )}
-      {guardarPlaylist.aviso && !guardarPlaylist.abierto && (
-        <div className="absolute right-0 top-full mt-1 z-30 bg-ink text-cream text-xs font-medium rounded-lg px-3 py-2 max-w-[220px] shadow-lg">
-          {guardarPlaylist.aviso}
-          <button
-            type="button"
-            onClick={() => guardarPlaylist.setAviso(null)}
-            className="ml-2 underline appearance-none bg-transparent border-none cursor-pointer text-cream"
-          >
-            Ok
-          </button>
-        </div>
-      )}
 
       <ModalGuardarPlaylist estado={guardarPlaylist} />
     </div>

@@ -2,6 +2,7 @@ import { useState } from "react";
 import { supabase } from "./supabase";
 import { useAuth, tieneAccesoActivo, MENSAJE_SIN_ACCESO_ACTIVO } from "./auth";
 import { mensajeErrorAmigable } from "./format";
+import { mostrarAviso } from "./avisos";
 
 /**
  * Mismo flujo "sumar a una playlist existente o crear una nueva" que ya
@@ -16,11 +17,19 @@ export function useGuardarPlaylist() {
   const [abierto, setAbierto] = useState(false);
   const [trackIds, setTrackIds] = useState<string[]>([]);
   const [nombrePlaylist, setNombrePlaylist] = useState("");
-  const [playlistDestino, setPlaylistDestino] = useState("");
+  const [estadoDestino, setPlaylistDestino] = useState("");
+  const playlistDestino = estadoDestino;
   const [playlistsPropias, setPlaylistsPropias] = useState<{ id: string; nombre: string }[]>([]);
   const [guardando, setGuardando] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [aviso, setAviso] = useState<string | null>(null);
+  // Los avisos ("Sumado a …", "Ya estaba en …") salen como mensaje
+  // emergente (lib/avisos.tsx), que se va solo — antes quedaban en un
+  // globito pegado a los tres puntos, recortado y con "Ok" para cerrar.
+  // `aviso` queda siempre en null por compatibilidad.
+  const aviso: string | null = null;
+  const setAviso = (texto: string | null) => {
+    if (texto) mostrarAviso(texto, texto.length > 80 ? 6000 : 3500);
+  };
 
   /** `soloNueva`: arranca derecho en el campo de nombre (para "Crear
    * playlist desde este tema"), sin mostrar el selector de playlists
@@ -49,7 +58,11 @@ export function useGuardarPlaylist() {
     setAbierto(false);
   }
 
-  async function guardar() {
+  /** `destinoElegido`: al tocar una lista existente en el selector se
+   * agrega directo, sin otro botón de confirmar (pedido de Edgar,
+   * 14/12/2026: si se equivoca, la saca de la lista fácil). */
+  async function guardar(destinoElegido?: string) {
+    const playlistDestino = destinoElegido ?? estadoDestino;
     if (!playlistDestino && !nombrePlaylist.trim()) return;
     if (!tieneAccesoActivo(perfil)) {
       setAviso(MENSAJE_SIN_ACCESO_ACTIVO);
@@ -161,10 +174,16 @@ export function ModalGuardarPlaylist({ estado }: { estado: EstadoGuardarPlaylist
 
         {playlistsPropias.length > 0 && (
           <div className="flex flex-col gap-1">
-            <label className="text-xs font-semibold text-body">Destino</label>
+            <label className="text-xs font-semibold text-body">
+              {guardando ? "Agregando…" : "Elegí una lista y se agrega al toque"}
+            </label>
             <select
               value={playlistDestino}
-              onChange={(e) => setPlaylistDestino(e.target.value)}
+              onChange={(e) => {
+                setPlaylistDestino(e.target.value);
+                if (e.target.value) void guardar(e.target.value);
+              }}
+              disabled={guardando}
               className="px-3 py-2.5 rounded-lg border border-border text-sm bg-cream-soft"
             >
               <option value="">— Nueva playlist —</option>
