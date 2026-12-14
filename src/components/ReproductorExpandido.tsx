@@ -140,12 +140,12 @@ export default function ReproductorExpandido({ onCerrar }: { onCerrar: () => voi
     }
   }
 
-  const subtitulo = [
+  // Cada dato en su propio renglón y completo, aunque ocupe varias líneas
+  // (Edgar, 14/12/2026: los nombres largos se cortaban con "…").
+  const subtitulos = [
     trackActual.artista_original ? `Original: ${trackActual.artista_original}` : null,
     trackActual.remixer ? `Remix: ${trackActual.remixer}` : null,
-  ]
-    .filter(Boolean)
-    .join(" · ");
+  ].filter((x): x is string => !!x);
 
   return (
     <div
@@ -190,8 +190,12 @@ export default function ReproductorExpandido({ onCerrar }: { onCerrar: () => voi
         </div>
 
         <div className="w-full max-w-[320px] flex flex-col gap-1 text-center">
-          <h2 className="font-display font-bold text-xl m-0 truncate">{trackActual.titulo}</h2>
-          {subtitulo && <p className="text-sm text-muted m-0 truncate">{subtitulo}</p>}
+          <h2 className="font-display font-bold text-xl leading-snug m-0 break-words">{trackActual.titulo}</h2>
+          {subtitulos.map((linea) => (
+            <p key={linea} className="text-sm text-muted leading-snug m-0 break-words">
+              {linea}
+            </p>
+          ))}
         </div>
 
         <div className="w-full max-w-[320px] flex flex-col gap-1.5">
