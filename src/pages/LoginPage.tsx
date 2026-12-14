@@ -100,7 +100,12 @@ export default function LoginPage() {
   // (una lista), lo lleva ahí (ver lib/destino.ts; lo borra la página
   // de destino al abrirse).
   if (!cargando && session) return <Navigate to={leerDestino() ?? "/catalogo"} replace />;
-  const vieneDeListaCompartida = (leerDestino() ?? "").includes("lista=");
+  const destinoCompartido = leerDestino() ?? "";
+  const queCompartieron = destinoCompartido.includes("lista=")
+    ? "una lista"
+    : destinoCompartido.includes("tema=")
+      ? "un tema"
+      : null;
 
   const isSignup = tab === "signup";
 
@@ -219,9 +224,9 @@ export default function LoginPage() {
                 "0 1px 2px rgba(10,10,12,0.04), 0 16px 40px rgba(10,10,12,0.08)",
             }}
           >
-            {vieneDeListaCompartida && (
+            {queCompartieron && (
               <p className="text-sm bg-accent/10 border border-accent/30 rounded-xl px-4 py-3 m-0 mb-5">
-                Te compartieron una lista de PLAYLIST. Entrá o creá tu cuenta para verla.
+                Te compartieron {queCompartieron} de PLAYLIST. Entrá o creá tu cuenta para verl{queCompartieron === "una lista" ? "a" : "o"}.
               </p>
             )}
             <div className="flex gap-1 bg-cream p-1 rounded-xl mb-7">

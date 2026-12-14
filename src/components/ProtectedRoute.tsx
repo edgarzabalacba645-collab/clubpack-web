@@ -25,9 +25,9 @@ export function RutaProtegida() {
   const location = useLocation();
   if (cargando) return <PantallaCargando />;
   if (!session) {
-    // Un enlace compartido (p.ej. una lista): después de entrar o crear la
+    // Un enlace compartido (una lista o un tema): después de entrar o crear la
     // cuenta, que llegue ahí y no al catálogo (ver lib/destino.ts).
-    if (location.search.includes("lista=")) guardarDestino(location.pathname + location.search);
+    if (/[?&](lista|tema)=/.test(location.search)) guardarDestino(location.pathname + location.search);
     return <Navigate to="/" replace />;
   }
   return (

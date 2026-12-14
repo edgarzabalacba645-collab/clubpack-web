@@ -3,6 +3,7 @@ import { Link, useOutletContext, useSearchParams } from "react-router-dom";
 import type { AppShellContext } from "../components/AppShell";
 import CarruselHorizontal from "../components/CarruselHorizontal";
 import { supabase, traerTodasLasFilas } from "../lib/supabase";
+import { tomarDestino } from "../lib/destino";
 import {
   abrirDescargaDirecta,
   ApiError,
@@ -130,6 +131,9 @@ export default function CatalogoPage() {
   const [error, setError] = useState<string | null>(null);
 
   const [busqueda, setBusqueda] = useState(() => searchParams.get("q") ?? "");
+  // Enlace compartido de un tema: /catalogo?tema=<id> muestra solo ese
+  // tema, con un botón para volver al catálogo completo.
+  const temaCompartidoId = searchParams.get("tema");
   const [generoId, setGeneroId] = useState("");
   const marcaPillsRef = useRef<HTMLDivElement>(null);
   const barraPillsRef = useRef<HTMLDivElement>(null);
@@ -366,7 +370,13 @@ export default function CatalogoPage() {
     }, 300);
     return () => clearTimeout(handle);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [busqueda, generoId, bpmMin, bpmMax, key, duracion, antiguedad]);
+  }, [busqueda, generoId, bpmMin, bpmMax, key, duracion, antiguedad, temaCompartidoId]);
+
+  // Llegó desde un enlace compartido: el destino guardado al entrar ya se
+  // usó (ver lib/destino.ts).
+  useEffect(() => {
+    if (temaCompartidoId) tomarDestino();
+  }, [temaCompartidoId]);
 
   async function cargarTracks() {
     setCargando(true);
@@ -383,6 +393,9 @@ export default function CatalogoPage() {
         )
         .eq("estado", "activo")
         .order("fecha_subida", { ascending: false });
+
+      // Tema compartido: solo ese, sin los demás filtros.
+      if (temaCompartidoId) return query.eq("id", temaCompartidoId);
 
       if (busqueda.trim()) {
         const q = busqueda.trim();
@@ -437,7 +450,7 @@ export default function CatalogoPage() {
   function elegirGenero(id: string, desdePills = false) {
     setGeneroId(id);
     if (busqueda) setBusqueda("");
-    if (searchParams.has("q")) setSearchParams({}, { replace: true });
+    if (searchParams.has("q") || searchParams.has("tema")) setSearchParams({}, { replace: true });
     // Si se eligió desde la fila fija mientras se estaba abajo de todo,
     // volver al principio de la lista (donde empieza el género nuevo).
     const marca = marcaPillsRef.current;
@@ -468,7 +481,7 @@ export default function CatalogoPage() {
     setDuracion("");
     setAntiguedad("");
     setOrden("nuevos");
-    if (searchParams.has("q")) setSearchParams({}, { replace: true });
+    if (searchParams.has("q") || searchParams.has("tema")) setSearchParams({}, { replace: true });
   }
 
   function toggleSeleccion(id: string) {
@@ -1305,6 +1318,32 @@ export default function CatalogoPage() {
         </p>
       )}
       {error && <p className="text-sm text-accent font-medium">{error}</p>}
+
+      {temaCompartidoId && (
+        <div className="text-sm bg-card border border-border-soft rounded-xl px-4 py-3 flex flex-col gap-2">
+          <p className="m-0">
+            {!cargando && tracks.length === 0
+              ? "El tema que te compartieron ya no está disponible."
+              : tieneAccesoActivo(perfil)
+                ? "Este es el tema que te compartieron."
+                : "Este es el tema que te compartieron. Para escucharlo necesitás una suscripción activa."}
+          </p>
+          <div className="flex items-center gap-4 flex-wrap">
+            {!tieneAccesoActivo(perfil) && (
+              <Link to="/suscripcion" className="font-semibold text-accent">
+                Ver suscripción
+              </Link>
+            )}
+            <button
+              type="button"
+              onClick={() => setSearchParams({}, { replace: true })}
+              className="font-semibold text-ink underline appearance-none bg-transparent border-none cursor-pointer p-0"
+            >
+              Ver todo el catálogo
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Recién subidos — los últimos subidos (dentro de lo filtrado, si
           hay algún filtro activo), como tarjetas en un carrusel */}

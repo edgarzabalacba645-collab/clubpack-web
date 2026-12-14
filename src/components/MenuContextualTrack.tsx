@@ -4,6 +4,7 @@ import { usePlayer, type TrackCola } from "../lib/player";
 import { useGuardarPlaylist, ModalGuardarPlaylist } from "../lib/guardarPlaylist";
 import { cerrarConAtras } from "./AvisoSalirConAtras";
 import Portada from "./Portada";
+import { compartirEnlace, enlaceTema } from "../lib/compartir";
 
 function IconoPuntos() {
   return (
@@ -26,7 +27,8 @@ export type IconoAccion =
   | "cola"
   | "playlist"
   | "crear"
-  | "quitar";
+  | "quitar"
+  | "compartir";
 
 function IconoHoja({ icono }: { icono: IconoAccion }) {
   const p = {
@@ -87,6 +89,16 @@ function IconoHoja({ icono }: { icono: IconoAccion }) {
       break;
     case "quitar":
       cuerpo = <path d="M6 6l12 12M18 6 6 18" {...p} />;
+      break;
+    case "compartir":
+      cuerpo = (
+        <>
+          <circle cx="18" cy="5" r="2.6" {...p} />
+          <circle cx="6" cy="12" r="2.6" {...p} />
+          <circle cx="18" cy="19" r="2.6" {...p} />
+          <path d="M8.3 13.3l7.4 4.4M15.7 6.3l-7.4 4.4" {...p} />
+        </>
+      );
       break;
   }
   return (
@@ -153,6 +165,16 @@ export default function MenuContextualTrack({
   const [confirmando, setConfirmando] = useState<string | null>(null);
   const player = usePlayer();
   const guardarPlaylist = useGuardarPlaylist();
+  // Aviso chico al lado del ⋮ cuando, en vez del menú de compartir del
+  // celular, se copió el enlace del tema.
+  const [avisoCompartir, setAvisoCompartir] = useState<string | null>(null);
+
+  async function compartirTema() {
+    const url = enlaceTema(track.id);
+    const r = await compartirEnlace(track.titulo, `Escuchá "${track.titulo}" en PLAYLIST`, url);
+    if (r === "copiado") setAvisoCompartir("Copié el enlace del tema. Pegalo donde quieras compartirlo.");
+    else if (r === "sinCopiar") setAvisoCompartir(`Copiá este enlace: ${url}`);
+  }
 
   // Cuánto se arrastró la hoja hacia abajo con el dedo (px), y si está
   // en la animación de salida.
@@ -279,6 +301,12 @@ export default function MenuContextualTrack({
       etiqueta: "Crear playlist desde este tema",
       icono: "crear",
       onClick: () => void guardarPlaylist.abrir([track.id], track.titulo),
+    },
+    {
+      clave: "compartir",
+      etiqueta: "Compartir",
+      icono: "compartir",
+      onClick: () => void compartirTema(),
     },
     ...(enCola && onQuitarDeCola
       ? [
@@ -410,6 +438,18 @@ export default function MenuContextualTrack({
           document.body,
         )}
 
+      {avisoCompartir && (
+        <div className="absolute right-0 top-full mt-1 z-30 bg-ink text-cream text-xs font-medium rounded-lg px-3 py-2 max-w-[260px] break-all shadow-lg">
+          {avisoCompartir}
+          <button
+            type="button"
+            onClick={() => setAvisoCompartir(null)}
+            className="ml-2 underline appearance-none bg-transparent border-none cursor-pointer text-cream"
+          >
+            Ok
+          </button>
+        </div>
+      )}
       {guardarPlaylist.aviso && !guardarPlaylist.abierto && (
         <div className="absolute right-0 top-full mt-1 z-30 bg-ink text-cream text-xs font-medium rounded-lg px-3 py-2 max-w-[220px] shadow-lg">
           {guardarPlaylist.aviso}

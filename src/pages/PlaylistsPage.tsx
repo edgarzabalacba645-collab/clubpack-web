@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { tomarDestino } from "../lib/destino";
+import { compartirEnlace, enlaceLista } from "../lib/compartir";
 import { supabase, traerTodasLasFilas } from "../lib/supabase";
 import { descargarVariosComoZip, descargarPlaylistZip, ApiError } from "../lib/api";
 import { formatearFecha, mensajeErrorAmigable } from "../lib/format";
@@ -308,23 +309,10 @@ export default function PlaylistsPage() {
   // etc.). Donde no hay menú para compartir (algunas compus), copia el
   // enlace para pegarlo.
   async function compartirPlaylist(playlist: PlaylistFila) {
-    const url = `${window.location.origin}/playlists?lista=${playlist.id}`;
-    const texto = `Escuchá la lista "${playlist.nombre}" en PLAYLIST`;
-    if (typeof navigator.share === "function") {
-      try {
-        await navigator.share({ title: playlist.nombre, text: texto, url });
-        return;
-      } catch (e) {
-        // Cerró el menú sin elegir: no es un error.
-        if (e instanceof DOMException && e.name === "AbortError") return;
-      }
-    }
-    try {
-      await navigator.clipboard.writeText(`${texto}: ${url}`);
-      setAviso("Copié el enlace de la lista. Pegalo en WhatsApp o donde quieras compartirlo.");
-    } catch {
-      setAviso(`Copiá este enlace para compartir la lista: ${url}`);
-    }
+    const url = enlaceLista(playlist.id);
+    const r = await compartirEnlace(playlist.nombre, `Escuchá la lista "${playlist.nombre}" en PLAYLIST`, url);
+    if (r === "copiado") setAviso("Copié el enlace de la lista. Pegalo en WhatsApp o donde quieras compartirlo.");
+    else if (r === "sinCopiar") setAviso(`Copiá este enlace para compartir la lista: ${url}`);
   }
 
   async function cargarPlaylists() {
