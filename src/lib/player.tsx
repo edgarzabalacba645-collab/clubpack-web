@@ -136,6 +136,19 @@ const MINUTOS_PAUSA_BLANDA = 3;
 // bloqueado, no vuelve a sonar hasta desbloquear (lo que vio Edgar el
 // 13/12/2026: play no arrancaba y arrancaba solo al abrir la app).
 const VOLUMEN_PAUSA_BLANDA = 0.0005;
+// PAUSA CON EL CELULAR BLOQUEADO, versión 14/12/2026 (Edgar: desde el
+// estéreo del auto, por Bluetooth, la pausa andaba pero play no). Con la
+// pausa blanda el tema sigue corriendo mudo, así que para Chrome la música
+// "sigue sonando": la notificación muestra el botón de pausa (por eso ahí
+// andaba, tocarlo reanudaba) pero un PLAY explícito, como el que manda el
+// estéreo, Chrome lo descarta sin avisarle a la página (en su código de
+// Android, onPlay solo pasa si la sesión figura en pausa). Ahora, con la
+// página oculta, la pausa es real y además se saca nuestro manejador de
+// "play": así el play del estéreo o de la notificación lo resuelve Chrome
+// mismo, reanudando el tema por su cuenta igual que cuando termina una
+// llamada (eso ya se probó que funciona con el celular bloqueado). Para
+// volver a la pausa blanda, poner esto en true.
+const USAR_PAUSA_BLANDA = false;
 let urlSilencio: string | null = null;
 
 function obtenerUrlSilencio(): string {
@@ -400,6 +413,10 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   // desde cuándo. null = no hay pausa blanda.
   const pausaBlandaRef = useRef<{ posicion: number; desde: number } | null>(null);
   const pausaBlandaTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // true = pausamos con la página oculta y el próximo play lo resuelve
+  // Chrome solo (ver USAR_PAUSA_BLANDA): mientras tanto, sin manejador de
+  // "play" en la Media Session.
+  const reanudaChromeRef = useRef(false);
   // Los handlers de wavesurfer se registran una sola vez: leen la función
   // por ref para usar siempre la versión actual.
   const terminarPausaBlandaRef = useRef<(modo: "reanudar" | "pausaReal") => boolean>(() => false);
@@ -678,11 +695,39 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     return true;
   }, []);
 
+  // Con la página oculta, pausa de verdad dejando que el próximo play lo
+  // resuelva Chrome (ver USAR_PAUSA_BLANDA). El silencio se pausa ANTES que
+  // el tema: Chrome saca de su sesión al reproductor que se pausa mientras
+  // queda otro sonando, y el que se pausa último es el que después retoma.
+  // Así el que retoma es el tema, no el silencio. Devuelve false si no
+  // aplica (página a la vista, nada sonando o en pleno cambio de tema).
+  const pausarOcultaReanudaChrome = useCallback((): boolean => {
+    const ws = wsRef.current;
+    if (!ws || !ws.isPlaying() || cambiandoTemaRef.current) return false;
+    if (document.visibilityState !== "hidden" || !("mediaSession" in navigator)) return false;
+    reanudaChromeRef.current = true;
+    navigator.mediaSession.setActionHandler("play", null);
+    if (pausarSilencioTimeoutRef.current) {
+      clearTimeout(pausarSilencioTimeoutRef.current);
+      pausarSilencioTimeoutRef.current = null;
+    }
+    audioSilencioRef.current?.pause();
+    pausaIntencionalRef.current = true;
+    ws.pause();
+    return true;
+  }, []);
+
   // Si se desbloquea el celular con una pausa blanda en curso, pasa a
-  // pausa real: con la app a la vista la pausa es la normal.
+  // pausa real: con la app a la vista la pausa es la normal. Y si la pausa
+  // era de las que reanuda Chrome, vuelve nuestro manejador de "play".
   useEffect(() => {
     const alCambiarVisibilidad = () => {
-      if (document.visibilityState === "visible") terminarPausaBlandaRef.current("pausaReal");
+      if (document.visibilityState !== "visible") return;
+      terminarPausaBlandaRef.current("pausaReal");
+      if (reanudaChromeRef.current) {
+        reanudaChromeRef.current = false;
+        reasignarControlesRef.current();
+      }
     };
     document.addEventListener("visibilitychange", alCambiarVisibilidad);
     return () => document.removeEventListener("visibilitychange", alCambiarVisibilidad);
@@ -703,15 +748,20 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   // no toca nada de la lógica de avance de temas.
   const reasignarControlesMediaSession = useCallback(() => {
     if (!("mediaSession" in navigator)) return;
-    navigator.mediaSession.setActionHandler("play", () => {
-      if (terminarPausaBlanda("reanudar")) return;
-      void reanudarConCebado();
-    });
+    navigator.mediaSession.setActionHandler(
+      "play",
+      reanudaChromeRef.current
+        ? null
+        : () => {
+            if (terminarPausaBlanda("reanudar")) return;
+            void reanudarConCebado();
+          },
+    );
     navigator.mediaSession.setActionHandler("pause", () => {
       // En pausa blanda el tema sigue corriendo (mudo), así que la
       // notificación muestra el botón de pausa: tocarlo reanuda.
       if (terminarPausaBlanda("reanudar")) return;
-      if (pausarBlandoSiOculta()) return;
+      if (USAR_PAUSA_BLANDA ? pausarBlandoSiOculta() : pausarOcultaReanudaChrome()) return;
       pausaIntencionalRef.current = true;
       wsRef.current?.pause();
     });
@@ -723,7 +773,9 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       const actualId = trackActualIdRef.current;
       if (actualId) void retrocederAnterior(actualId);
     });
-  }, [reanudarConCebado, avanzarSiguiente, retrocederAnterior, terminarPausaBlanda, pausarBlandoSiOculta]);
+  }, [reanudarConCebado, avanzarSiguiente, retrocederAnterior, terminarPausaBlanda, pausarBlandoSiOculta, pausarOcultaReanudaChrome]);
+  const reasignarControlesRef = useRef(reasignarControlesMediaSession);
+  reasignarControlesRef.current = reasignarControlesMediaSession;
 
   // Precarga la URL del tema que sigue apenas arranca el actual (no hace
   // falta esperar a que termine) — así ya está lista cuando "finish" la
@@ -873,6 +925,9 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
         // sistema operativo lee para decidir qué ícono mostrar en la
         // notificación de la pantalla de bloqueo.
         cambiandoTemaRef.current = false;
+        // Volvió a sonar (lo haya reanudado Chrome o no): vuelve nuestro
+        // manejador de "play" — reasignarControlesMediaSession, más abajo.
+        reanudaChromeRef.current = false;
         // En pausa blanda un "play" (p.ej. Android reanudando solo) no
         // cambia nada para el usuario: sigue "en pausa", mudo.
         if (pausaBlandaRef.current) {
