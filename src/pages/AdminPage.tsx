@@ -14,6 +14,7 @@ import {
   marcarDuplicado,
   nivelarVolumenTrack,
   obtenerBalanceCloudflare,
+  obtenerUrlDescarga,
   obtenerBalanceRender,
   subirImagenHerramienta,
   type BalanceCloudflare,
@@ -26,6 +27,7 @@ import {
 } from "../lib/api";
 import {
   formatearBpm,
+  formatearDuracion,
   formatearFecha,
   formatearFechaHora,
   formatearMonto,
@@ -52,7 +54,9 @@ import type {
 import { ordenarGenerosAlfabetico, type Genero } from "../lib/types";
 import Portada from "../components/Portada";
 import ModalRecorteSilencio from "../components/ModalRecorteSilencio";
+import OndaMiniatura, { olvidarOnda } from "../components/OndaMiniatura";
 import { renombrarGeneroOffline } from "../lib/offline";
+import { usePlayer } from "../lib/player";
 
 // Top 50 ya no vive acá — ahora es su propia página (/top50), visible
 // para cualquier miembro y no solo para admins (ver Top50Page.tsx y
@@ -1223,6 +1227,9 @@ function CatalogoCompletoTab() {
   // grabados con 1-2 minutos de silencio pegados al final.
   const [trackParaRecortar, setTrackParaRecortar] = useState<{ id: string; titulo: string } | null>(null);
   const [avisoRecorte, setAvisoRecorte] = useState<string | null>(null);
+  // Sube cada vez que se recorta un tema, para que su dibujo de la
+  // pista (OndaMiniatura) se vuelva a pedir ya sin el silencio.
+  const [versionOnda, setVersionOnda] = useState<Record<string, number>>({});
 
   useEffect(() => {
     (async () => {
@@ -1338,6 +1345,14 @@ function CatalogoCompletoTab() {
               <div className="text-xs text-muted truncate">
                 {[t.artista_original, t.remixer].filter(Boolean).join(" · ") || "—"}
               </div>
+              <OndaMiniatura
+                trackId={t.id}
+                version={versionOnda[t.id] ?? 0}
+                onClick={() => {
+                  setAvisoRecorte(null);
+                  setTrackParaRecortar({ id: t.id, titulo: t.titulo });
+                }}
+              />
             </div>
             <div className="hidden md:block text-xs text-muted w-28 shrink-0 truncate">
               {t.perfiles?.nombre_dj || t.perfiles?.email || "—"}
@@ -1369,7 +1384,12 @@ function CatalogoCompletoTab() {
           trackId={trackParaRecortar.id}
           titulo={trackParaRecortar.titulo}
           onCerrar={() => setTrackParaRecortar(null)}
-          onRecortado={() => setAvisoRecorte(`"${trackParaRecortar.titulo}" recortado — listo.`)}
+          onRecortado={() => {
+            const id = trackParaRecortar.id;
+            olvidarOnda(id);
+            setVersionOnda((prev) => ({ ...prev, [id]: (prev[id] ?? 0) + 1 }));
+            setAvisoRecorte(`"${trackParaRecortar.titulo}" recortado — listo.`);
+          }}
         />
       )}
     </div>
@@ -1738,6 +1758,82 @@ function VolumenPendientesPanel() {
   // los 8 temas: al bloquearse la pantalla, Android termina suspendiendo
   // la pestaña y el loop de acá se frena sin ningún error que mostrar.
   const wakeLockRef = useRef<WakeLockSentinel | null>(null);
+  // Escucha previa de cada tema pendiente (pedido de Edgar, 14/12/2026),
+  // para oír cómo suena antes de nivelarlo. Un solo <audio> para todo el
+  // panel, así nunca suenan dos a la vez, y no cuenta como descarga.
+  const audioPreviaRef = useRef<HTMLAudioElement | null>(null);
+  const [previaId, setPreviaId] = useState<string | null>(null);
+  const [previaCargando, setPreviaCargando] = useState(false);
+  const [previaSonando, setPreviaSonando] = useState(false);
+  const [previaPos, setPreviaPos] = useState(0);
+  const [previaDur, setPreviaDur] = useState(0);
+  const [previaError, setPreviaError] = useState<string | null>(null);
+  const player = usePlayer();
+
+  useEffect(() => {
+    return () => {
+      const a = audioPreviaRef.current;
+      if (a) {
+        a.pause();
+        a.removeAttribute("src");
+        a.load();
+      }
+    };
+  }, []);
+
+  function audioPrevia(): HTMLAudioElement {
+    if (!audioPreviaRef.current) {
+      const a = new Audio();
+      a.preload = "auto";
+      a.addEventListener("timeupdate", () => setPreviaPos(a.currentTime));
+      a.addEventListener("loadedmetadata", () => setPreviaDur(Number.isFinite(a.duration) ? a.duration : 0));
+      a.addEventListener("play", () => setPreviaSonando(true));
+      a.addEventListener("pause", () => setPreviaSonando(false));
+      a.addEventListener("ended", () => setPreviaSonando(false));
+      audioPreviaRef.current = a;
+    }
+    return audioPreviaRef.current;
+  }
+
+  async function togglePrevia(track: TrackPendienteVolumen) {
+    const a = audioPrevia();
+    setPreviaError(null);
+    if (previaId === track.id && a.src) {
+      if (a.paused) {
+        if (player.estado === "sonando") player.togglePlay();
+        a.play().catch(() => setPreviaError("No se pudo reproducir este tema."));
+      } else {
+        a.pause();
+      }
+      return;
+    }
+    a.pause();
+    setPreviaId(track.id);
+    setPreviaPos(0);
+    setPreviaDur(0);
+    setPreviaCargando(true);
+    try {
+      const { url } = await obtenerUrlDescarga(track.id, false);
+      a.src = url;
+      if (player.estado === "sonando") player.togglePlay();
+      await a.play();
+    } catch (e) {
+      setPreviaError(e instanceof ApiError ? e.message : "No se pudo reproducir este tema.");
+    } finally {
+      setPreviaCargando(false);
+    }
+  }
+
+  function detenerPrevia() {
+    const a = audioPreviaRef.current;
+    if (a) {
+      a.pause();
+      a.removeAttribute("src");
+      a.load();
+    }
+    setPreviaId(null);
+    setPreviaSonando(false);
+  }
 
   async function pedirWakeLock() {
     try {
@@ -1824,6 +1920,7 @@ function VolumenPendientesPanel() {
     setError(null);
     setFallidos([]);
     setUltimoErrorDetalle(null);
+    detenerPrevia();
     await pedirWakeLock();
     try {
       const fallidosAhora: TrackPendienteVolumen[] = [];
@@ -1926,22 +2023,68 @@ function VolumenPendientesPanel() {
             </span>
           </label>
 
-          <div className="max-h-64 overflow-y-auto flex flex-col border border-border-soft rounded-xl divide-y divide-border-soft">
-            {filtrados.map((track) => (
-              <label
-                key={track.id}
-                className="flex items-center gap-2 text-sm px-3 py-2 cursor-pointer select-none hover:bg-cream-soft"
-              >
-                <input
-                  type="checkbox"
-                  checked={seleccion.has(track.id)}
-                  onChange={() => toggleUno(track.id)}
-                  disabled={procesando}
-                  className="w-4 h-4 accent-accent shrink-0"
-                />
-                <span className="truncate">{track.titulo}</span>
-              </label>
-            ))}
+          {previaError && <p className="text-sm text-accent font-medium m-0">{previaError}</p>}
+
+          <div className="max-h-80 overflow-y-auto flex flex-col border border-border-soft rounded-xl divide-y divide-border-soft">
+            {filtrados.map((track) => {
+              const esPrevia = previaId === track.id;
+              const cargandoEsta = esPrevia && previaCargando;
+              const sonandoEsta = esPrevia && previaSonando;
+              return (
+                <div key={track.id} className="flex flex-col">
+                  <div className="flex items-center gap-2 text-sm px-3 py-1.5 hover:bg-cream-soft">
+                    <button
+                      type="button"
+                      onClick={() => togglePrevia(track)}
+                      disabled={procesando}
+                      aria-label={sonandoEsta ? `Pausar ${track.titulo}` : `Escuchar ${track.titulo}`}
+                      title={sonandoEsta ? "Pausar" : "Escuchar"}
+                      className="shrink-0 w-8 h-8 rounded-full bg-ink text-cream flex items-center justify-center appearance-none border-none cursor-pointer disabled:opacity-60 text-xs"
+                    >
+                      {cargandoEsta ? "…" : sonandoEsta ? "❚❚" : "▶"}
+                    </button>
+                    <label className="flex items-center gap-2 min-w-0 flex-1 cursor-pointer select-none py-1">
+                      <input
+                        type="checkbox"
+                        checked={seleccion.has(track.id)}
+                        onChange={() => toggleUno(track.id)}
+                        disabled={procesando}
+                        className="w-4 h-4 accent-accent shrink-0"
+                      />
+                      <span className="truncate">{track.titulo}</span>
+                    </label>
+                  </div>
+                  {esPrevia && !previaCargando && (
+                    <div className="flex items-center gap-2 px-3 pb-2 text-xs text-muted">
+                      <span className="w-10 text-right tabular-nums">{formatearDuracion(Math.floor(previaPos))}</span>
+                      <input
+                        type="range"
+                        min={0}
+                        max={previaDur || 0}
+                        step={1}
+                        value={Math.min(previaPos, previaDur || 0)}
+                        onChange={(e) => {
+                          const a = audioPreviaRef.current;
+                          const v = Number(e.target.value);
+                          if (a) a.currentTime = v;
+                          setPreviaPos(v);
+                        }}
+                        aria-label={`Posición de ${track.titulo}`}
+                        className="flex-1 min-w-0 accent-accent"
+                      />
+                      <span className="w-10 tabular-nums">{previaDur ? formatearDuracion(Math.floor(previaDur)) : "—"}</span>
+                      <button
+                        type="button"
+                        onClick={detenerPrevia}
+                        className="shrink-0 text-xs font-semibold text-muted hover:text-ink px-2 py-0.5 rounded-lg appearance-none bg-transparent border border-border-soft cursor-pointer"
+                      >
+                        Cerrar
+                      </button>
+                    </div>
+                  )}
+                </div>
+              );
+            })}
             {filtrados.length === 0 && (
               <p className="text-sm text-muted m-0 px-3 py-2">No hay pendientes que matcheen esa búsqueda.</p>
             )}
