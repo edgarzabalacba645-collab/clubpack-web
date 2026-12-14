@@ -130,7 +130,8 @@ export default function SinConexionPage() {
   }, []);
 
   // Agrupa por origen: cada id de playlist referenciado en "origenes"
-  // junta sus temas; lo guardado "a mano" va aparte.
+  // junta sus temas; lo guardado "a mano" que no está en ninguna lista
+  // va aparte.
   const { porPlaylistId, idsPlaylist, sueltos } = useMemo(() => {
     const porPlaylistId: Record<string, TrackResumen[]> = {};
     const sueltos: TrackResumen[] = [];
@@ -142,7 +143,13 @@ export default function SinConexionPage() {
           (porPlaylistId[id] ??= []).push(track);
         }
       }
-      if (item.origenes.includes("manual")) sueltos.push(track);
+      // Un tema que ya está dentro de alguna lista guardada se ve solo en
+      // esa lista, aunque también se haya guardado a mano (pedido de
+      // Edgar, 14/12/2026): "sueltos" son los que no tienen otra lista
+      // que los muestre. No se borra nada: el origen "manual" sigue, y si
+      // se quita la lista el tema vuelve a aparecer acá.
+      const enAlgunaLista = item.origenes.some((o) => o.startsWith(PREFIJO_PLAYLIST));
+      if (item.origenes.includes("manual") && !enAlgunaLista) sueltos.push(track);
     }
     return { porPlaylistId, idsPlaylist: Object.keys(porPlaylistId), sueltos };
   }, [items]);
