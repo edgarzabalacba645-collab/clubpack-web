@@ -118,6 +118,10 @@ export interface AccionHoja {
   destructivo?: boolean;
   resaltado?: boolean;
   confirmar?: string;
+  /** Si está, tocarla no hace nada más que mostrar este aviso al lado de
+   * los tres puntos (p.ej. un tema que está sin conexión por una lista:
+   * no se puede sacar suelto). */
+  aviso?: string;
 }
 
 /** Segunda línea de una fila de tema: artista original y remixer. */
@@ -168,6 +172,7 @@ export default function MenuContextualTrack({
   // Aviso chico al lado del ⋮ cuando, en vez del menú de compartir del
   // celular, se copió el enlace del tema.
   const [avisoCompartir, setAvisoCompartir] = useState<string | null>(null);
+  const [avisoHoja, setAvisoHoja] = useState<string | null>(null);
 
   async function compartirTema() {
     const url = enlaceTema(track.id);
@@ -419,6 +424,10 @@ export default function MenuContextualTrack({
                           return;
                         }
                         setAbierto(false);
+                        if (a.aviso) {
+                          setAvisoHoja(a.aviso);
+                          return;
+                        }
                         a.onClick();
                       }}
                       className={`w-full flex items-center gap-4 px-5 py-3 text-left text-[15px] font-medium appearance-none bg-transparent border-none cursor-pointer hover:bg-cream active:bg-cream ${
@@ -444,6 +453,18 @@ export default function MenuContextualTrack({
           <button
             type="button"
             onClick={() => setAvisoCompartir(null)}
+            className="ml-2 underline appearance-none bg-transparent border-none cursor-pointer text-cream"
+          >
+            Ok
+          </button>
+        </div>
+      )}
+      {avisoHoja && (
+        <div className="absolute right-0 top-full mt-1 z-30 bg-ink text-cream text-xs font-medium rounded-lg px-3 py-2 max-w-[260px] break-words shadow-lg">
+          {avisoHoja}
+          <button
+            type="button"
+            onClick={() => setAvisoHoja(null)}
             className="ml-2 underline appearance-none bg-transparent border-none cursor-pointer text-cream"
           >
             Ok

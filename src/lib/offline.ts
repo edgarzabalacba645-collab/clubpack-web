@@ -204,6 +204,25 @@ export async function esGuardadoManual(id: string): Promise<boolean> {
   return !!reg?.origenes.includes("manual");
 }
 
+/** Estado sin conexión de todos los temas en una sola lectura:
+ * `todos` = guardados por cualquier motivo (a mano o por una lista
+ * completa) — es lo que pinta el tilde, porque para quien escucha lo que
+ * importa es "este tema anda sin conexión" (Edgar lo pidió el 14/12/2026:
+ * los temas de sus listas guardadas no mostraban el tilde en el Catálogo).
+ * `manual` = los que tocó en un tema suelto — es lo único que el botón de
+ * cada tema puede sacar; los que vienen de una lista se sacan quitando la
+ * lista. */
+export async function listarEstadoOffline(): Promise<{ todos: Set<string>; manual: Set<string> }> {
+  const items = await listarGuardados();
+  return {
+    todos: new Set(items.map((it) => it.meta.id)),
+    manual: new Set(items.filter((it) => it.origenes.includes("manual")).map((it) => it.meta.id)),
+  };
+}
+
+export const AVISO_OFFLINE_POR_LISTA =
+  "Este tema está guardado sin conexión porque es parte de una lista que guardaste completa. Para sacarlo, quitá esa lista de sin conexión en Playlists.";
+
 /** Ids con origen "manual" — para que el ícono de cada tema en pantalla
  * sepa su estado con una sola lectura, en vez de una consulta a
  * IndexedDB por fila visible. */
@@ -387,4 +406,25 @@ export async function obtenerUrlReproduccion(
   }
   const r = await obtenerUrlDescarga(id, false);
   return { url: r.url, duracion_seg: r.duracion_seg, peaks: r.peaks };
+}
+
+/** Cuando el admin le cambia el nombre a un género, los temas guardados
+ * sin conexión EN ESTE equipo guardaron el nombre viejo (se copia al
+ * guardar, para poder mostrarlo sin internet) — esto lo pone al día. */
+export async function renombrarGeneroOffline(viejo: string, nuevo: string): Promise<void> {
+  if (viejo === nuevo) return;
+  const db = await abrirDB();
+  const tx = db.transaction(STORE_AUDIOS, "readonly");
+  const filas = await prom(tx.objectStore(STORE_AUDIOS).getAll() as IDBRequest<RegistroOffline[]>);
+  const afectados = filas.filter((f) => f.meta.genero_nombre === viejo);
+  if (afectados.length === 0) return;
+  const txw = db.transaction(STORE_AUDIOS, "readwrite");
+  for (const f of afectados) {
+    txw.objectStore(STORE_AUDIOS).put({ ...f, meta: { ...f.meta, genero_nombre: nuevo } });
+  }
+  await new Promise<void>((resolve, reject) => {
+    txw.oncomplete = () => resolve();
+    txw.onerror = () => reject(txw.error);
+  });
+  notificar();
 }

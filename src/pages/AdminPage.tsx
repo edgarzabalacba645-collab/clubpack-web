@@ -52,6 +52,7 @@ import type {
 import { ordenarGenerosAlfabetico, type Genero } from "../lib/types";
 import Portada from "../components/Portada";
 import ModalRecorteSilencio from "../components/ModalRecorteSilencio";
+import { renombrarGeneroOffline } from "../lib/offline";
 
 // Top 50 ya no vive acá — ahora es su propia página (/top50), visible
 // para cualquier miembro y no solo para admins (ver Top50Page.tsx y
@@ -608,10 +609,69 @@ function GenerosTab() {
   const [agregando, setAgregando] = useState(false);
   const [ocupadoId, setOcupadoId] = useState<string | null>(null);
   const [confirmandoBorrarId, setConfirmandoBorrarId] = useState<string | null>(null);
+  // Editar el nombre de un género (pedido de Edgar, 14/12/2026). Los temas
+  // apuntan al género por su id (tracks.genero_id), no por el nombre, así
+  // que cambiar el nombre no los desarma: siguen en el mismo género y el
+  // nombre nuevo aparece en todos lados la próxima vez que se carga.
+  const [editandoId, setEditandoId] = useState<string | null>(null);
+  const [nombreEditado, setNombreEditado] = useState("");
+  // La muestra gratis (últimos 10 temas para quien no tiene suscripción)
+  // sale del género cuyo NOMBRE contiene "cachengue" (función
+  // es_genero_cachengue en Supabase). Si se le saca esa palabra al
+  // renombrarlo, la muestra queda vacía: se avisa y pide un segundo toque.
+  const [avisoMuestraId, setAvisoMuestraId] = useState<string | null>(null);
 
   useEffect(() => {
     cargar();
   }, []);
+
+  function cancelarEdicion() {
+    setEditandoId(null);
+    setAvisoMuestraId(null);
+  }
+
+  function empezarEdicion(g: Genero) {
+    setConfirmandoBorrarId(null);
+    setEditandoId(g.id);
+    setNombreEditado(g.nombre);
+    setAvisoMuestraId(null);
+    setError(null);
+  }
+
+  async function guardarNombre(g: Genero) {
+    const nuevo = nombreEditado.trim();
+    if (!nuevo) return;
+    if (nuevo === g.nombre) {
+      setEditandoId(null);
+      return;
+    }
+    const sacaCachengue = /cachengue/i.test(g.nombre) && !/cachengue/i.test(nuevo);
+    if (sacaCachengue && avisoMuestraId !== g.id) {
+      setAvisoMuestraId(g.id);
+      return;
+    }
+    setOcupadoId(g.id);
+    setError(null);
+    try {
+      const { data, error } = await supabase
+        .from("generos")
+        .update({ nombre: nuevo })
+        .eq("id", g.id)
+        .select()
+        .single();
+      if (error) {
+        throw new Error(error.code === "23505" ? `Ya existe un género llamado "${nuevo}".` : error.message);
+      }
+      setGeneros((prev) => ordenarGenerosAlfabetico(prev.map((x) => (x.id === g.id ? (data as Genero) : x))));
+      setEditandoId(null);
+      setAvisoMuestraId(null);
+      void renombrarGeneroOffline(g.nombre, nuevo).catch(() => {});
+    } catch (e) {
+      setError(mensajeErrorAmigable(e));
+    } finally {
+      setOcupadoId(null);
+    }
+  }
 
   async function cargar() {
     setCargando(true);
@@ -685,44 +745,99 @@ function GenerosTab() {
       </div>
 
       {error && <p className="text-sm text-accent font-medium m-0">{error}</p>}
+      {avisoMuestraId && (
+        <p className="text-sm bg-card border border-border-soft rounded-xl px-4 py-3 m-0">
+          Ojo: los 10 temas gratis para quien no tiene suscripción salen del género que tiene la palabra
+          "Cachengue" en el nombre. Si se la sacás, esa muestra queda vacía. Tocá "Guardar igual" si querés
+          cambiarlo de todos modos.
+        </p>
+      )}
       {cargando && <p className="text-sm text-muted m-0">Cargando…</p>}
 
       <div className="flex flex-col gap-2">
         {generos.map((g) => (
           <div key={g.id} className="bg-card rounded-xl border border-border-soft px-4 py-3 flex items-center gap-4">
-            <span className="flex-1 text-sm font-medium">
-              {g.nombre}
-              {!g.activo && (
-                <span className="ml-2 text-xs font-normal text-muted-2">(inactivo — convendría borrarlo)</span>
-              )}
-            </span>
-
-            {confirmandoBorrarId === g.id ? (
-              <div className="flex items-center gap-2 shrink-0">
-                <button
-                  type="button"
-                  onClick={() => borrar(g)}
-                  disabled={ocupadoId === g.id}
-                  className="text-xs font-semibold text-accent appearance-none bg-transparent border-none cursor-pointer disabled:opacity-60"
-                >
-                  Confirmar
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setConfirmandoBorrarId(null)}
-                  className="text-xs text-muted hover:text-ink appearance-none bg-transparent border-none cursor-pointer"
-                >
-                  Cancelar
-                </button>
-              </div>
+            {editandoId === g.id ? (
+              <>
+                <input
+                  type="text"
+                  value={nombreEditado}
+                  onChange={(e) => {
+                    setNombreEditado(e.target.value);
+                    setAvisoMuestraId(null);
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") void guardarNombre(g);
+                    if (e.key === "Escape") cancelarEdicion();
+                  }}
+                  autoFocus
+                  aria-label={`Nuevo nombre para ${g.nombre}`}
+                  className="flex-1 min-w-0 px-3 py-1.5 rounded-lg border border-border text-sm bg-cream-soft"
+                />
+                <div className="flex items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => void guardarNombre(g)}
+                    disabled={ocupadoId === g.id || !nombreEditado.trim()}
+                    className="text-xs font-semibold text-ink appearance-none bg-transparent border-none cursor-pointer disabled:opacity-60"
+                  >
+                    {ocupadoId === g.id ? "Guardando…" : avisoMuestraId === g.id ? "Guardar igual" : "Guardar"}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={cancelarEdicion}
+                    className="text-xs text-muted hover:text-ink appearance-none bg-transparent border-none cursor-pointer"
+                  >
+                    Cancelar
+                  </button>
+                </div>
+              </>
             ) : (
-              <button
-                type="button"
-                onClick={() => setConfirmandoBorrarId(g.id)}
-                className="text-xs font-semibold text-muted hover:text-accent appearance-none bg-transparent border-none cursor-pointer shrink-0"
-              >
-                Borrar
-              </button>
+              <>
+                <span className="flex-1 text-sm font-medium">
+                  {g.nombre}
+                  {!g.activo && (
+                    <span className="ml-2 text-xs font-normal text-muted-2">(inactivo — convendría borrarlo)</span>
+                  )}
+                </span>
+
+                {confirmandoBorrarId === g.id ? (
+                  <div className="flex items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => borrar(g)}
+                      disabled={ocupadoId === g.id}
+                      className="text-xs font-semibold text-accent appearance-none bg-transparent border-none cursor-pointer disabled:opacity-60"
+                    >
+                      Confirmar
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setConfirmandoBorrarId(null)}
+                      className="text-xs text-muted hover:text-ink appearance-none bg-transparent border-none cursor-pointer"
+                    >
+                      Cancelar
+                    </button>
+                  </div>
+                ) : (
+                  <div className="flex items-center gap-3 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => empezarEdicion(g)}
+                      className="text-xs font-semibold text-muted hover:text-ink appearance-none bg-transparent border-none cursor-pointer"
+                    >
+                      Editar
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setConfirmandoBorrarId(g.id)}
+                      className="text-xs font-semibold text-muted hover:text-accent appearance-none bg-transparent border-none cursor-pointer"
+                    >
+                      Borrar
+                    </button>
+                  </div>
+                )}
+              </>
             )}
           </div>
         ))}

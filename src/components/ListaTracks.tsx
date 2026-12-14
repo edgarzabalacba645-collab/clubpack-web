@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { formatearBpm, formatearDuracion } from "../lib/format";
 import type { TrackResumen } from "../lib/tracks";
 import { usePlayer } from "../lib/player";
+import { AVISO_OFFLINE_POR_LISTA } from "../lib/offline";
 import MenuContextualTrack, { subtituloTrack } from "./MenuContextualTrack";
 import PortadaReproducir, { MarcasFila } from "./PortadaReproducir";
 
@@ -33,6 +34,9 @@ export interface AccionesFila {
   /** Escuchar sin conexión (cifrado, para TODOS — ver lib/offline.ts),
    * distinto de onDescargar que es la descarga real y solo DJ. */
   esOffline: (id: string) => boolean;
+  /** Guardado a mano (lo único que el botón de cada tema puede sacar). Si
+   * falta, se toma todo lo offline como sacable. */
+  esOfflineManual?: (id: string) => boolean;
   guardandoOfflineId: string | null;
   onToggleOffline: (track: TrackResumen) => void;
 }
@@ -164,12 +168,20 @@ export default function ListaTracks({
                     resaltado: favorito,
                     onClick: () => acciones.onToggleFavorito(t.id),
                   },
-                  {
-                    clave: "offline",
-                    etiqueta: offline ? "Quitar de sin conexión" : "Guardar para escuchar sin conexión",
-                    icono: offline ? "offlineListo" : "offline",
-                    onClick: () => acciones.onToggleOffline(t),
-                  },
+                  offline && acciones.esOfflineManual && !acciones.esOfflineManual(t.id)
+                    ? {
+                        clave: "offline",
+                        etiqueta: "Guardado sin conexión por una lista",
+                        icono: "offlineListo" as const,
+                        onClick: () => {},
+                        aviso: AVISO_OFFLINE_POR_LISTA,
+                      }
+                    : {
+                        clave: "offline",
+                        etiqueta: offline ? "Quitar de sin conexión" : "Guardar para escuchar sin conexión",
+                        icono: offline ? ("offlineListo" as const) : ("offline" as const),
+                        onClick: () => acciones.onToggleOffline(t),
+                      },
                   ...(puedeDescargar
                     ? [
                         {

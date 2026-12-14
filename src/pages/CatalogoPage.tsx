@@ -26,7 +26,7 @@ import { useAuth, tieneAccesoActivo, esLicenciaDj, MENSAJE_SIN_ACCESO_ACTIVO } f
 import { useConfiguracionCatalogo } from "../lib/configCatalogo";
 import { usePlayer } from "../lib/player";
 import { useFavoritos } from "../lib/favoritos";
-import { guardarOffline, listarIdsManualOffline, obtenerUrlReproduccion, onCambioOffline, quitarOffline } from "../lib/offline";
+import { AVISO_OFFLINE_POR_LISTA, guardarOffline, listarEstadoOffline, obtenerUrlReproduccion, onCambioOffline, quitarOffline } from "../lib/offline";
 import Portada from "../components/Portada";
 import BotonCorazon from "../components/BotonCorazon";
 import MenuContextualTrack, { subtituloTrack } from "../components/MenuContextualTrack";
@@ -168,12 +168,15 @@ export default function CatalogoPage() {
   // Favoritos/Novedades/Descargas), repetido acá porque esta pantalla
   // tiene su propio reproducir()/descargar() integrados con sus filtros.
   const [offlineIds, setOfflineIds] = useState<Set<string>>(new Set());
+  const [offlineManualIds, setOfflineManualIds] = useState<Set<string>>(new Set());
   const [guardandoOfflineId, setGuardandoOfflineId] = useState<string | null>(null);
   useEffect(() => {
     let cancelado = false;
     const cargar = () => {
-      void listarIdsManualOffline().then((ids) => {
-        if (!cancelado) setOfflineIds(ids);
+      void listarEstadoOffline().then(({ todos, manual }) => {
+        if (cancelado) return;
+        setOfflineIds(todos);
+        setOfflineManualIds(manual);
       });
     };
     cargar();
@@ -186,7 +189,11 @@ export default function CatalogoPage() {
 
   async function toggleOffline(track: TrackFila) {
     setAvisoAccion(null);
-    const yaGuardado = offlineIds.has(track.id);
+    const yaGuardado = offlineManualIds.has(track.id);
+    if (!yaGuardado && offlineIds.has(track.id)) {
+      setAvisoAccion(AVISO_OFFLINE_POR_LISTA);
+      return;
+    }
     setGuardandoOfflineId(track.id);
     try {
       if (yaGuardado) {
@@ -1607,12 +1614,20 @@ export default function CatalogoPage() {
                       resaltado: esFavorito(t.id),
                       onClick: () => void toggleFavorito(t.id),
                     },
-                    {
-                      clave: "offline",
-                      etiqueta: offlineIds.has(t.id) ? "Quitar de sin conexión" : "Guardar para escuchar sin conexión",
-                      icono: offlineIds.has(t.id) ? "offlineListo" : "offline",
-                      onClick: () => void toggleOffline(t),
-                    },
+                    offlineIds.has(t.id) && !offlineManualIds.has(t.id)
+                      ? {
+                          clave: "offline",
+                          etiqueta: "Guardado sin conexión por una lista",
+                          icono: "offlineListo" as const,
+                          onClick: () => {},
+                          aviso: AVISO_OFFLINE_POR_LISTA,
+                        }
+                      : {
+                          clave: "offline",
+                          etiqueta: offlineIds.has(t.id) ? "Quitar de sin conexión" : "Guardar para escuchar sin conexión",
+                          icono: offlineIds.has(t.id) ? ("offlineListo" as const) : ("offline" as const),
+                          onClick: () => void toggleOffline(t),
+                        },
                     // Licencia Simple no descarga (sql/019_tipo_licencia.sql).
                     ...(esLicenciaDj(perfil)
                       ? [

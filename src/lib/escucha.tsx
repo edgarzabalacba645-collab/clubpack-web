@@ -4,7 +4,7 @@ import { abrirDescargaDirecta, ApiError, obtenerUrlDescarga } from "./api";
 import { tieneAccesoActivo, useAuth } from "./auth";
 import { usePlayer, type TrackCola } from "./player";
 import { useFavoritos } from "./favoritos";
-import { guardarOffline, listarIdsManualOffline, obtenerUrlReproduccion, onCambioOffline, quitarOffline } from "./offline";
+import { AVISO_OFFLINE_POR_LISTA, guardarOffline, listarEstadoOffline, obtenerUrlReproduccion, onCambioOffline, quitarOffline } from "./offline";
 import type { AccionesFila } from "../components/ListaTracks";
 
 /** Lo mínimo que necesita saber el reproductor de un tema. */
@@ -31,17 +31,21 @@ export function useEscucha() {
   const [avisoSuscripcion, setAvisoSuscripcion] = useState<string | null>(null);
   const [avisoAccion, setAvisoAccion] = useState<string | null>(null);
 
-  // Temas guardados a mano para escuchar sin conexión (ver lib/offline.ts)
-  // — se usa para pintar el ícono en cada fila. Se carga una vez y se
+  // Temas guardados para escuchar sin conexión (ver lib/offline.ts):
+  // offlineIds = por cualquier motivo, pinta el tilde de cada fila;
+  // offlineManualIds = los guardados a mano, los únicos que saca el botón. Se carga una vez y se
   // refresca solo cuando algo cambia (en esta pantalla o en otra).
   const [offlineIds, setOfflineIds] = useState<Set<string>>(new Set());
+  const [offlineManualIds, setOfflineManualIds] = useState<Set<string>>(new Set());
   const [guardandoOfflineId, setGuardandoOfflineId] = useState<string | null>(null);
 
   useEffect(() => {
     let cancelado = false;
     const cargar = () => {
-      void listarIdsManualOffline().then((ids) => {
-        if (!cancelado) setOfflineIds(ids);
+      void listarEstadoOffline().then(({ todos, manual }) => {
+        if (cancelado) return;
+        setOfflineIds(todos);
+        setOfflineManualIds(manual);
       });
     };
     cargar();
@@ -135,7 +139,11 @@ export function useEscucha() {
   const toggleOffline = useCallback(
     async (track: TrackEscuchable) => {
       setAvisoAccion(null);
-      const yaGuardado = offlineIds.has(track.id);
+      const yaGuardado = offlineManualIds.has(track.id);
+      if (!yaGuardado && offlineIds.has(track.id)) {
+        setAvisoAccion(AVISO_OFFLINE_POR_LISTA);
+        return;
+      }
       setGuardandoOfflineId(track.id);
       try {
         if (yaGuardado) {
@@ -153,7 +161,7 @@ export function useEscucha() {
         setGuardandoOfflineId(null);
       }
     },
-    [offlineIds, puedeEscuchar],
+    [offlineIds, offlineManualIds, puedeEscuchar],
   );
 
   return {
@@ -168,6 +176,7 @@ export function useEscucha() {
     avisoAccion,
     setAvisoAccion,
     offlineIds,
+    offlineManualIds,
     guardandoOfflineId,
     toggleOffline,
   };
@@ -197,6 +206,7 @@ export function useAccionesLista(cola: TrackEscuchable[]) {
     conteoFavoritos: (id) => favoritos.metricasDe(id).favoritos,
     onToggleFavorito: (id) => void favoritos.toggleFavorito(id),
     esOffline: (id) => escucha.offlineIds.has(id),
+    esOfflineManual: (id) => escucha.offlineManualIds.has(id),
     guardandoOfflineId: escucha.guardandoOfflineId,
     onToggleOffline: (track) => void escucha.toggleOffline(track),
   };
