@@ -1,4 +1,6 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { Link, useSearchParams } from "react-router-dom";
+import { tomarDestino } from "../lib/destino";
 import { supabase, traerTodasLasFilas } from "../lib/supabase";
 import { descargarVariosComoZip, descargarPlaylistZip, ApiError } from "../lib/api";
 import { formatearFecha, mensajeErrorAmigable } from "../lib/format";
@@ -24,6 +26,17 @@ function IconoPlay() {
   return (
     <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
       <path d="M6 4 L20 12 L6 20 Z" />
+    </svg>
+  );
+}
+
+function IconoCompartir() {
+  return (
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <circle cx="18" cy="5" r="3" />
+      <circle cx="6" cy="12" r="3" />
+      <circle cx="18" cy="19" r="3" />
+      <path d="M8.6 13.5l6.8 4M15.4 6.5l-6.8 4" />
     </svg>
   );
 }
@@ -69,6 +82,10 @@ interface PlaylistFila {
 export default function PlaylistsPage() {
   const { session, perfil } = useAuth();
   const player = usePlayer();
+  // Enlace compartido: /playlists?lista=<id> abre esa lista desplegada.
+  const [searchParams] = useSearchParams();
+  const listaCompartidaId = searchParams.get("lista");
+  const listaCompartidaAbiertaRef = useRef<string | null>(null);
 
   const [playlists, setPlaylists] = useState<PlaylistFila[]>([]);
   const [tracksPorPlaylist, setTracksPorPlaylist] = useState<Record<string, TrackResumen[]>>({});
@@ -266,6 +283,47 @@ export default function PlaylistsPage() {
       setError(mensajeErrorAmigable(e));
     } finally {
       setGenerando(false);
+    }
+  }
+
+  // Llegó desde un enlace compartido: ya se usó el destino guardado al
+  // entrar (ver lib/destino.ts), y se abre esa lista una vez, apenas
+  // carguen las listas.
+  const listaCompartidaVisible = !!listaCompartidaId && playlists.some((p) => p.id === listaCompartidaId);
+  const listaCompartidaNoVisible = !!listaCompartidaId && !cargando && !error && !listaCompartidaVisible;
+  useEffect(() => {
+    if (!listaCompartidaId) return;
+    tomarDestino();
+    if (!listaCompartidaVisible || listaCompartidaAbiertaRef.current === listaCompartidaId) return;
+    listaCompartidaAbiertaRef.current = listaCompartidaId;
+    setExpandidaId(listaCompartidaId);
+    requestAnimationFrame(() => {
+      document
+        .getElementById(`playlist-${listaCompartidaId}`)
+        ?.scrollIntoView({ behavior: "smooth", block: "start" });
+    });
+  }, [listaCompartidaId, listaCompartidaVisible]);
+
+  // Comparte el enlace de la lista con el menú del celular (WhatsApp,
+  // etc.). Donde no hay menú para compartir (algunas compus), copia el
+  // enlace para pegarlo.
+  async function compartirPlaylist(playlist: PlaylistFila) {
+    const url = `${window.location.origin}/playlists?lista=${playlist.id}`;
+    const texto = `Escuchá la lista "${playlist.nombre}" en PLAYLIST`;
+    if (typeof navigator.share === "function") {
+      try {
+        await navigator.share({ title: playlist.nombre, text: texto, url });
+        return;
+      } catch (e) {
+        // Cerró el menú sin elegir: no es un error.
+        if (e instanceof DOMException && e.name === "AbortError") return;
+      }
+    }
+    try {
+      await navigator.clipboard.writeText(`${texto}: ${url}`);
+      setAviso("Copié el enlace de la lista. Pegalo en WhatsApp o donde quieras compartirlo.");
+    } catch {
+      setAviso(`Copiá este enlace para compartir la lista: ${url}`);
     }
   }
 
@@ -554,6 +612,22 @@ export default function PlaylistsPage() {
         </div>
       </div>
 
+      {listaCompartidaNoVisible && (
+        <div className="text-sm bg-card border border-border-soft rounded-xl px-4 py-3 flex flex-col gap-2">
+          {tieneAccesoActivo(perfil) ? (
+            <p className="m-0">La lista que te compartieron ya no está disponible.</p>
+          ) : (
+            <>
+              <p className="m-0">
+                Te compartieron una lista. Para verla y escucharla necesitás una suscripción activa.
+              </p>
+              <Link to="/suscripcion" className="self-start font-semibold text-accent">
+                Ver suscripción
+              </Link>
+            </>
+          )}
+        </div>
+      )}
       {aviso && (
         <p className="text-sm bg-card border border-border-soft rounded-xl px-4 py-3 m-0">{aviso}</p>
       )}
@@ -579,7 +653,8 @@ export default function PlaylistsPage() {
           return (
             <div
               key={p.id}
-              className="bg-card rounded-2xl border border-border-soft overflow-hidden"
+              id={`playlist-${p.id}`}
+              className="bg-card rounded-2xl border border-border-soft overflow-hidden scroll-mt-20"
             >
               {/* Fila compacta: carátula collage + nombre + metadata — al
                   tocarla se despliega/cierra el contenido completo, como
@@ -647,6 +722,16 @@ export default function PlaylistsPage() {
                     cargando={guardandoOfflineId === p.id}
                     onClick={() => void toggleOfflinePlaylist(p)}
                   />
+
+                  <button
+                    type="button"
+                    onClick={() => void compartirPlaylist(p)}
+                    aria-label={`Compartir ${p.nombre}`}
+                    title="Compartir"
+                    className="shrink-0 p-2 flex items-center justify-center rounded-lg border border-border hover:border-ink transition-colors appearance-none bg-transparent cursor-pointer"
+                  >
+                    <IconoCompartir />
+                  </button>
 
                   {/* Licencia Simple no descarga (sql/019_tipo_licencia.sql)
                       — puede reproducir/guardar sin conexión igual, solo

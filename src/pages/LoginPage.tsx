@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { Navigate } from "react-router-dom";
 import { useAuth } from "../lib/auth";
+import { leerDestino } from "../lib/destino";
 import { useTheme } from "../lib/theme";
 import BotonTema from "../components/BotonTema";
 
@@ -95,8 +96,11 @@ export default function LoginPage() {
   const [error, setError] = useState<string | null>(null);
   const [mensaje, setMensaje] = useState<string | null>(null);
 
-  // Ya logueado: no mostrar el login.
-  if (!cargando && session) return <Navigate to="/catalogo" replace />;
+  // Ya logueado: no mostrar el login. Si venía de un enlace compartido
+  // (una lista), lo lleva ahí (ver lib/destino.ts; lo borra la página
+  // de destino al abrirse).
+  if (!cargando && session) return <Navigate to={leerDestino() ?? "/catalogo"} replace />;
+  const vieneDeListaCompartida = (leerDestino() ?? "").includes("lista=");
 
   const isSignup = tab === "signup";
 
@@ -215,6 +219,11 @@ export default function LoginPage() {
                 "0 1px 2px rgba(10,10,12,0.04), 0 16px 40px rgba(10,10,12,0.08)",
             }}
           >
+            {vieneDeListaCompartida && (
+              <p className="text-sm bg-accent/10 border border-accent/30 rounded-xl px-4 py-3 m-0 mb-5">
+                Te compartieron una lista de PLAYLIST. Entrá o creá tu cuenta para verla.
+              </p>
+            )}
             <div className="flex gap-1 bg-cream p-1 rounded-xl mb-7">
               <button
                 type="button"

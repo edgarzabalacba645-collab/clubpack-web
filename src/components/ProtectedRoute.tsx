@@ -1,6 +1,7 @@
-import { Navigate, Outlet } from "react-router-dom";
+import { Navigate, Outlet, useLocation } from "react-router-dom";
 import { useAuth } from "../lib/auth";
 import { BloqueoBiometrico } from "./BloqueoBiometrico";
+import { guardarDestino } from "../lib/destino";
 
 function PantallaCargando() {
   return (
@@ -21,8 +22,14 @@ function PantallaCargando() {
  */
 export function RutaProtegida() {
   const { session, cargando } = useAuth();
+  const location = useLocation();
   if (cargando) return <PantallaCargando />;
-  if (!session) return <Navigate to="/" replace />;
+  if (!session) {
+    // Un enlace compartido (p.ej. una lista): después de entrar o crear la
+    // cuenta, que llegue ahí y no al catálogo (ver lib/destino.ts).
+    if (location.search.includes("lista=")) guardarDestino(location.pathname + location.search);
+    return <Navigate to="/" replace />;
+  }
   return (
     <BloqueoBiometrico>
       <Outlet />
