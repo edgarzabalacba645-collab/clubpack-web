@@ -1200,7 +1200,8 @@ interface TrackCompleto {
   id: string;
   titulo: string;
   remixer: string | null;
-  genero: string | null;
+  artista_original: string | null;
+  generos: { nombre: string } | null;
   bpm: number | null;
   estado: EstadoTrack;
   fecha_subida: string;
@@ -1213,6 +1214,10 @@ function CatalogoCompletoTab() {
   const [cargando, setCargando] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [filtroUsuario, setFiltroUsuario] = useState("");
+  // Buscador (pedido de Edgar, 14/12/2026): filtra mientras se escribe
+  // por tema, artista original, remixer o género, sin importar acentos
+  // ni mayúsculas — para encontrar rápido el tema a recortar.
+  const [busqueda, setBusqueda] = useState("");
   // Track elegido para abrir ModalRecorteSilencio (ver botón "Recortar
   // silencio" de cada fila, más abajo) — a pedido de Edgar: hay temas
   // grabados con 1-2 minutos de silencio pegados al final.
@@ -1235,7 +1240,9 @@ function CatalogoCompletoTab() {
         const data = await traerTodasLasFilas<TrackCompleto>((desde, hasta) =>
           supabase
             .from("tracks")
-            .select("id, titulo, remixer, genero, bpm, estado, fecha_subida, subido_por, perfiles!tracks_subido_por_fkey(nombre_dj, email)")
+            .select(
+              "id, titulo, remixer, artista_original, generos(nombre), bpm, estado, fecha_subida, subido_por, perfiles!tracks_subido_por_fkey(nombre_dj, email)",
+            )
             .order("fecha_subida", { ascending: false })
             .range(desde, hasta),
         );
@@ -1260,9 +1267,18 @@ function CatalogoCompletoTab() {
     return Array.from(mapa.entries()).sort((a, b) => a[1].localeCompare(b[1]));
   }, [tracks]);
 
-  const tracksFiltrados = filtroUsuario
-    ? tracks.filter((t) => t.subido_por === filtroUsuario)
-    : tracks;
+  const sinAcentos = (texto: string) =>
+    texto.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+  const palabras = sinAcentos(busqueda.trim()).split(/\s+/).filter(Boolean);
+  const tracksFiltrados = tracks.filter((t) => {
+    if (filtroUsuario && t.subido_por !== filtroUsuario) return false;
+    if (palabras.length === 0) return true;
+    const texto = sinAcentos(
+      [t.titulo, t.artista_original, t.remixer, t.generos?.nombre].filter(Boolean).join(" "),
+    );
+    return palabras.every((p) => texto.includes(p));
+  });
+  const hayFiltro = !!filtroUsuario || palabras.length > 0;
 
   if (cargando) return <p className="text-sm text-muted m-0">Cargando…</p>;
   if (error) return <p className="text-sm text-accent font-medium m-0">{error}</p>;
@@ -1273,6 +1289,15 @@ function CatalogoCompletoTab() {
       <PeaksPendientesPanel />
       <PortadaPendientesPanel />
       <VolumenPendientesPanel />
+
+      <input
+        type="search"
+        value={busqueda}
+        onChange={(e) => setBusqueda(e.target.value)}
+        placeholder="Buscar tema, artista, remixer o género"
+        aria-label="Buscar en el catálogo completo"
+        className="w-full max-w-md px-3 py-2 rounded-lg border border-border text-sm bg-cream-soft"
+      />
 
       <div className="flex items-center gap-2">
         <label className="text-xs font-semibold text-body">Subido por</label>
@@ -1288,7 +1313,7 @@ function CatalogoCompletoTab() {
             </option>
           ))}
         </select>
-        {filtroUsuario && (
+        {hayFiltro && (
           <span className="text-xs text-muted">
             {tracksFiltrados.length} tema{tracksFiltrados.length === 1 ? "" : "s"}
           </span>
@@ -1301,17 +1326,23 @@ function CatalogoCompletoTab() {
         </p>
       )}
 
+      {tracksFiltrados.length === 0 && (
+        <p className="text-sm text-muted m-0">No hay temas que coincidan con la búsqueda.</p>
+      )}
+
       <div className="bg-card rounded-2xl border border-border-soft overflow-hidden">
         {tracksFiltrados.map((t) => (
           <div key={t.id} className="flex items-center gap-4 px-5 py-3 border-b border-border-soft last:border-b-0">
             <div className="min-w-0 flex-1">
               <div className="font-semibold text-sm truncate">{t.titulo}</div>
-              <div className="text-xs text-muted truncate">{t.remixer || "—"}</div>
+              <div className="text-xs text-muted truncate">
+                {[t.artista_original, t.remixer].filter(Boolean).join(" · ") || "—"}
+              </div>
             </div>
             <div className="hidden md:block text-xs text-muted w-28 shrink-0 truncate">
               {t.perfiles?.nombre_dj || t.perfiles?.email || "—"}
             </div>
-            <div className="hidden sm:block text-xs text-muted w-24 shrink-0">{t.genero || "—"}</div>
+            <div className="hidden sm:block text-xs text-muted w-24 shrink-0 truncate">{t.generos?.nombre || "—"}</div>
             <div className="hidden sm:block text-xs text-muted w-16 shrink-0 text-right">
               {formatearBpm(t.bpm)} bpm
             </div>
@@ -1325,7 +1356,7 @@ function CatalogoCompletoTab() {
                 setAvisoRecorte(null);
                 setTrackParaRecortar({ id: t.id, titulo: t.titulo });
               }}
-              className="hidden sm:block shrink-0 text-xs font-semibold text-muted hover:text-ink px-2 py-1 rounded-lg appearance-none bg-transparent border border-border-soft cursor-pointer"
+              className="shrink-0 text-xs font-semibold text-muted hover:text-ink px-2 py-1 rounded-lg appearance-none bg-transparent border border-border-soft cursor-pointer"
             >
               Recortar silencio
             </button>
