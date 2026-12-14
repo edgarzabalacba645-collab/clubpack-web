@@ -247,14 +247,38 @@ export async function listarIdsConOrigenPlaylist(playlistId: string): Promise<Se
   return new Set(items.filter((it) => it.origenes.includes(origen)).map((it) => it.meta.id));
 }
 
-/** ¿Toda la playlist está guardada offline? Para el botón de PlaylistsPage. */
+/** ¿Toda la playlist está guardada offline? Para el botón de PlaylistsPage.
+ *
+ * Si la lista ya se había guardado (algún tema tiene su origen
+ * "playlist:<id>") y los temas que le faltan ese origen YA están en el
+ * equipo por otro motivo (p.ej. guardados a mano desde el Catálogo),
+ * la lista cuenta como guardada completa y se les suma el origen sin
+ * volver a bajar nada. Edgar lo notó el 14/12/2026: sumaba a una lista
+ * guardada un tema que ya tenía sin conexión y la lista dejaba de verse
+ * completa hasta tocar otra vez el botón. Si NINGÚN tema tiene el
+ * origen de la lista, no se la da por guardada aunque todos estén en el
+ * equipo: así "Quitar" la lista sigue funcionando (si no, al quitarla
+ * se volvería a marcar sola). */
 export async function playlistGuardadaOffline(playlistId: string, trackIds: string[]): Promise<boolean> {
   if (trackIds.length === 0) return false;
   const db = await abrirDB();
   const origen = `playlist:${playlistId}`;
+  let algunoConOrigen = false;
+  const sinOrigen: RegistroOffline[] = [];
   for (const id of trackIds) {
     const reg = await leerRegistro(db, id);
-    if (!reg?.origenes.includes(origen)) return false;
+    if (!reg) return false; // falta bajar este tema
+    if (reg.origenes.includes(origen)) algunoConOrigen = true;
+    else sinOrigen.push(reg);
+  }
+  if (!algunoConOrigen) return false;
+  if (sinOrigen.length > 0) {
+    const tx = db.transaction(STORE_AUDIOS, "readwrite");
+    for (const reg of sinOrigen) {
+      tx.objectStore(STORE_AUDIOS).put({ ...reg, origenes: [...reg.origenes, origen] });
+    }
+    await completarTx(tx);
+    notificar();
   }
   return true;
 }
