@@ -1743,6 +1743,9 @@ function VolumenPendientesPanel() {
   const [procesando, setProcesando] = useState(false);
   const [progreso, setProgreso] = useState<{ hechos: number; total: number } | null>(null);
   const [fallidos, setFallidos] = useState<TrackPendienteVolumen[]>([]);
+  // Qué corrigió la ecualización automática en cada tema de la última
+  // tanda (lo devuelve el backend), para saber qué escuchar al probar.
+  const [ecualizados, setEcualizados] = useState<{ titulo: string; ecualizacion: string }[]>([]);
   const [ultimoErrorDetalle, setUltimoErrorDetalle] = useState<string | null>(null);
   // Con catálogos grandes (cientos de temas pendientes), tirar el botón
   // "procesar todo" de una podía tardar horas en el plan gratis de
@@ -1919,6 +1922,7 @@ function VolumenPendientesPanel() {
     setProcesando(true);
     setError(null);
     setFallidos([]);
+    setEcualizados([]);
     setUltimoErrorDetalle(null);
     detenerPrevia();
     await pedirWakeLock();
@@ -1936,7 +1940,9 @@ function VolumenPendientesPanel() {
         // ffmpeg y la siguiente en el plan gratis.
         if (hechos > 0) await new Promise((r) => setTimeout(r, 500));
         try {
-          await nivelarVolumenTrack(track.id);
+          const respuesta = await nivelarVolumenTrack(track.id);
+          const ecualizacion = (respuesta as { ecualizacion?: string | null } | null)?.ecualizacion;
+          if (ecualizacion) setEcualizados((prev) => [...prev, { titulo: track.titulo, ecualizacion }]);
           // Lo saca de la selección apenas termina — si esto se corta a
           // mitad de camino, lo que queda tildado es justo lo que falta.
           setSeleccion((prev) => {
@@ -1985,7 +1991,8 @@ function VolumenPendientesPanel() {
         <p className="text-sm text-muted m-0">
           Temas que todavía no están al volumen de baile (−8,8 LUFS): los que nunca se nivelaron y los
           que se nivelaron antes a otro nivel (−14 o −9). Cada uno se baja, se reencoda a MP3 320 ya nivelado
-          y se vuelve a subir — tarda bastante más por tema que los otros backfills, así que con un
+          y se vuelve a subir. De paso se ecualiza levemente: si sobran graves o faltan agudos al lado del tema de
+          referencia, se corrige como mucho 2 dB. Tarda bastante más por tema que los otros backfills, así que con un
           catálogo grande conviene elegir tandas en vez de procesar todo de una. Los temas nuevos ya
           se nivelan solos al subirlos. Mientras está nivelando, trata de evitar que la pantalla se
           bloquee sola por inactividad (si el navegador lo permite) — igual conviene no cambiar de
@@ -2108,6 +2115,19 @@ function VolumenPendientesPanel() {
           Listo: {progreso.hechos - fallidos.length} de {progreso.total} nivelados.
           {fallidos.length > 0 && ` ${fallidos.length} fallaron (${fallidos.map((f) => f.titulo).join(", ")}).`}
         </p>
+      )}
+
+      {!procesando && ecualizados.length > 0 && (
+        <div className="text-sm m-0">
+          <p className="font-semibold m-0">Ecualización aplicada</p>
+          <ul className="m-0 pl-5 text-muted">
+            {ecualizados.map((e, i) => (
+              <li key={i}>
+                {e.titulo}: {e.ecualizacion}
+              </li>
+            ))}
+          </ul>
+        </div>
       )}
     </div>
   );
