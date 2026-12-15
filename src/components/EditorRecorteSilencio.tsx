@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { formatearDuracion } from "../lib/format";
 import {
   detectarCorteSilencioFinal,
@@ -7,6 +7,7 @@ import {
   UMBRAL_ONDA_COMPLETA_SEG,
 } from "../lib/silencio";
 import OndaRecorte from "./OndaRecorte";
+import { usePlayer } from "../lib/player";
 
 export interface ValorRecorte {
   /** Segundo (sobre el audio tal como está HOY) donde cortar — todo lo que sigue se descarta. */
@@ -61,6 +62,13 @@ export default function EditorRecorteSilencio({
   const [minutosTexto, setMinutosTexto] = useState("");
   const [segundosTexto, setSegundosTexto] = useState("");
   const [urlLocalArchivo, setUrlLocalArchivo] = useState<string | null>(null);
+  // Escucha de prueba del tramo marcado (pedido de Edgar, 15/12/2026):
+  // para confirmar de oído que lo que se va a cortar es silencio y no
+  // un sonido muy bajo.
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+  const [sonando, setSonando] = useState(false);
+  const [posicion, setPosicion] = useState<number | null>(null);
+  const player = usePlayer();
 
   // Decide el modo y, si corresponde, genera/usa la onda — ver el
   // docstring de arriba para cuándo se usa cada rama.
@@ -217,6 +225,39 @@ export default function EditorRecorteSilencio({
 
   // modo.tipo === "onda"
   const recortaAlgo = finSeg != null && finSeg < modo.duracionSeg - 0.5;
+  const fuenteAudio = url ?? urlLocalArchivo ?? null;
+
+  // Pico más alto dentro del tramo marcado para cortar, en dB — un
+  // número para confirmar además de escuchar: por debajo de unos −60 dB
+  // no se oye nada aunque el volumen esté al máximo.
+  let picoTramoDb: number | null = null;
+  if (recortaAlgo && finSeg != null) {
+    const desde = Math.floor((finSeg / modo.duracionSeg) * modo.peaks.length);
+    let max = 0;
+    for (let i = desde; i < modo.peaks.length; i++) if (modo.peaks[i] > max) max = modo.peaks[i];
+    picoTramoDb = max > 0 ? Math.round(20 * Math.log10(max)) : -Infinity;
+  }
+
+  function escucharDesde(seg: number) {
+    const a = audioRef.current;
+    if (!a) return;
+    const destino = Math.max(0, Math.min(seg, modo.tipo === "onda" ? modo.duracionSeg : seg));
+    if (player.estado === "sonando") player.togglePlay();
+    if (a.readyState >= 1) {
+      a.currentTime = destino;
+    } else {
+      // Todavía no cargó nada (preload="none"): se ubica apenas el
+      // navegador sabe la duración, si no arrancaría desde 0:00.
+      a.addEventListener("loadedmetadata", () => (a.currentTime = destino), { once: true });
+    }
+    setPosicion(destino);
+    void a.play().catch(() => setSonando(false));
+  }
+
+  function pausar() {
+    audioRef.current?.pause();
+  }
+
   return (
     <div className="flex flex-col gap-2">
       <OndaRecorte
@@ -224,7 +265,70 @@ export default function EditorRecorteSilencio({
         duracionSeg={modo.duracionSeg}
         finSeg={finSeg ?? modo.duracionSeg}
         onCambiarFin={setFinSeg}
+        posicionSeg={posicion}
       />
+      {fuenteAudio && (
+        <div className="flex flex-col gap-1.5 bg-cream-soft rounded-xl p-2.5">
+          <audio
+            ref={audioRef}
+            src={fuenteAudio}
+            preload="none"
+            onPlay={() => setSonando(true)}
+            onPause={() => setSonando(false)}
+            onEnded={() => {
+              setSonando(false);
+              setPosicion(null);
+            }}
+            onTimeUpdate={(e) => setPosicion(e.currentTarget.currentTime)}
+            className="hidden"
+          />
+          <div className="flex items-center gap-2 flex-wrap">
+            {sonando ? (
+              <button
+                type="button"
+                onClick={pausar}
+                className="text-xs font-semibold bg-ink text-cream px-3 py-1.5 rounded-full appearance-none border-none cursor-pointer"
+              >
+                ❚❚ Pausar
+              </button>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  onClick={() => escucharDesde(finSeg ?? modo.duracionSeg)}
+                  disabled={!recortaAlgo}
+                  className="text-xs font-semibold bg-ink text-cream px-3 py-1.5 rounded-full appearance-none border-none cursor-pointer disabled:opacity-50"
+                >
+                  ▶ Escuchar desde el corte
+                </button>
+                <button
+                  type="button"
+                  onClick={() => escucharDesde((finSeg ?? modo.duracionSeg) - 10)}
+                  className="text-xs font-semibold text-muted hover:text-ink px-3 py-1.5 rounded-full appearance-none bg-transparent border border-border cursor-pointer"
+                >
+                  ▶ 10 s antes del corte
+                </button>
+              </>
+            )}
+            {posicion != null && (
+              <span className="text-xs text-muted tabular-nums">
+                {formatearDuracion(Math.floor(posicion))} / {formatearDuracion(Math.round(modo.duracionSeg))}
+              </span>
+            )}
+          </div>
+          {picoTramoDb != null && (
+            <p className="text-xs text-muted m-0">
+              Nivel más alto en lo que se corta:{" "}
+              {picoTramoDb === -Infinity ? "silencio total" : `${picoTramoDb} dB`}
+              {picoTramoDb !== -Infinity &&
+                (picoTramoDb <= -60
+                  ? " (no se oye)"
+                  : " (puede haber algo muy bajo, conviene escucharlo con volumen alto)")}
+              .
+            </p>
+          )}
+        </div>
+      )}
       <div className="flex items-center justify-between gap-3">
         <p className="text-xs text-muted m-0">
           {recortaAlgo && finSeg != null

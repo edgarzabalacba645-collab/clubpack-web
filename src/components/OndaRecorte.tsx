@@ -24,11 +24,14 @@ export default function OndaRecorte({
   duracionSeg,
   finSeg,
   onCambiarFin,
+  posicionSeg,
 }: {
   peaks: number[];
   duracionSeg: number;
   finSeg: number;
   onCambiarFin: (seg: number) => void;
+  /** Dónde va la escucha de prueba (línea fina), o null si no suena. */
+  posicionSeg?: number | null;
 }) {
   const contenedorRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -108,6 +111,12 @@ export default function OndaRecorte({
           className="absolute top-0 bottom-0 w-0.5 bg-accent pointer-events-none"
           style={{ left: `${proporcionCorte * 100}%` }}
         />
+        {posicionSeg != null && duracionSeg > 0 && (
+          <div
+            className="absolute top-0 bottom-0 w-px bg-ink pointer-events-none"
+            style={{ left: `${Math.min(100, Math.max(0, (posicionSeg / duracionSeg) * 100))}%` }}
+          />
+        )}
       </div>
       <div className="flex justify-between text-xs text-muted">
         <span>0:00</span>
