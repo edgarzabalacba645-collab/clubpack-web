@@ -1737,6 +1737,8 @@ function PortadaPendientesPanel() {
 }
 
 const SIN_GENERO = "Sin género";
+// Debe coincidir con LOUDNORM_I del backend (app/audio.py).
+const OBJETIVO_LUFS = -12;
 
 function VolumenPendientesPanel() {
   const [pendientes, setPendientes] = useState<TrackPendienteVolumen[]>([]);
@@ -1747,7 +1749,14 @@ function VolumenPendientesPanel() {
   const [fallidos, setFallidos] = useState<TrackPendienteVolumen[]>([]);
   // Qué corrigió la ecualización automática en cada tema de la última
   // tanda (lo devuelve el backend), para saber qué escuchar al probar.
-  const [ecualizados, setEcualizados] = useState<{ titulo: string; ecualizacion: string }[]>([]);
+  const [ecualizados, setEcualizados] = useState<{ id: string; titulo: string; ecualizacion: string }[]>([]);
+  // Temas ya nivelados al objetivo actual, para escucharlos rápido desde
+  // un desplegable (pedido de Edgar del 15/12/2026). Los nivelados en esta
+  // sesión van primero (no hay fecha de nivelado guardada en la base).
+  const [nivelados, setNivelados] = useState<TrackPendienteVolumen[]>([]);
+  const [verNivelados, setVerNivelados] = useState(false);
+  const [busquedaNivelados, setBusquedaNivelados] = useState("");
+  const [niveladosEnSesion, setNiveladosEnSesion] = useState<string[]>([]);
   const [generoFiltro, setGeneroFiltro] = useState("");
   const [ultimoErrorDetalle, setUltimoErrorDetalle] = useState<string | null>(null);
   // Con catálogos grandes (cientos de temas pendientes), tirar el botón
@@ -1873,12 +1882,45 @@ function VolumenPendientesPanel() {
     cargar();
   }, []);
 
+  async function cargarNivelados() {
+    try {
+      const filas = await traerTodasLasFilas<{
+        id: string;
+        titulo: string;
+        artista_original: string | null;
+        remixer: string | null;
+        generos: { nombre: string } | { nombre: string }[] | null;
+      }>((desde, hasta) =>
+        supabase
+          .from("tracks")
+          .select("id, titulo, artista_original, remixer, generos(nombre)")
+          .eq("estado", "activo")
+          .eq("loudness_lufs", OBJETIVO_LUFS)
+          .order("titulo")
+          .order("id")
+          .range(desde, hasta),
+      );
+      setNivelados(
+        filas.map((f) => ({
+          id: f.id,
+          titulo: f.titulo,
+          artista_original: f.artista_original,
+          remixer: f.remixer,
+          genero: (Array.isArray(f.generos) ? f.generos[0]?.nombre : f.generos?.nombre) ?? null,
+        })),
+      );
+    } catch (e) {
+      console.error("No se pudieron cargar los temas ya nivelados:", e);
+    }
+  }
+
   async function cargar() {
     setCargando(true);
     setError(null);
     try {
       const { tracks } = await listarPendientesVolumen();
       setPendientes(tracks);
+      cargarNivelados();
       // Saca de la selección cualquier id que ya no esté pendiente (se
       // niveló en esta misma tanda, o en otra pestaña/sesión).
       const idsVigentes = new Set(tracks.map((t) => t.id));
@@ -1902,6 +1944,18 @@ function VolumenPendientesPanel() {
       a[0] === SIN_GENERO ? 1 : b[0] === SIN_GENERO ? -1 : a[0].localeCompare(b[0], "es"),
     );
   }, [pendientes]);
+
+  const niveladosVisibles = useMemo(() => {
+    const q = busquedaNivelados.trim().toLowerCase();
+    const orden = new Map(niveladosEnSesion.map((id, i) => [id, i]));
+    return nivelados
+      .filter(
+        (t) =>
+          !q ||
+          [t.titulo, t.artista_original, t.remixer, t.genero].filter(Boolean).join(" ").toLowerCase().includes(q),
+      )
+      .sort((a, b) => (orden.get(a.id) ?? Infinity) - (orden.get(b.id) ?? Infinity));
+  }, [nivelados, busquedaNivelados, niveladosEnSesion]);
 
   const filtrados = useMemo(() => {
     const q = busqueda.trim().toLowerCase();
@@ -1961,7 +2015,8 @@ function VolumenPendientesPanel() {
         try {
           const respuesta = await nivelarVolumenTrack(track.id);
           const ecualizacion = (respuesta as { ecualizacion?: string | null } | null)?.ecualizacion;
-          if (ecualizacion) setEcualizados((prev) => [...prev, { titulo: track.titulo, ecualizacion }]);
+          if (ecualizacion) setEcualizados((prev) => [...prev, { id: track.id, titulo: track.titulo, ecualizacion }]);
+          setNiveladosEnSesion((prev) => [track.id, ...prev.filter((x) => x !== track.id)]);
           // Lo saca de la selección apenas termina — si esto se corta a
           // mitad de camino, lo que queda tildado es justo lo que falta.
           setSeleccion((prev) => {
@@ -2001,7 +2056,94 @@ function VolumenPendientesPanel() {
 
   // Ya está todo al día: no vale la pena ocupar lugar en pantalla con un
   // panel vacío para esto el resto del tiempo.
-  if (!cargando && pendientes.length === 0 && !progreso) return null;
+  if (!cargando && pendientes.length === 0 && nivelados.length === 0 && !progreso) return null;
+
+  // Una fila con ▶/❚❚ y su barra de reproducción; con `seleccionable` lleva
+  // además la casilla para elegirla en la tanda.
+  function filaTema(track: TrackPendienteVolumen, seleccionable: boolean, detalle?: string) {
+    const esPrevia = previaId === track.id;
+    const cargandoEsta = esPrevia && previaCargando;
+    const sonandoEsta = esPrevia && previaSonando;
+    const textos = (
+      <span className="flex flex-col min-w-0">
+        <span className="truncate">{track.titulo}</span>
+        {(track.artista_original || track.remixer) && (
+          <span className="text-xs text-muted truncate">
+            {[track.artista_original, track.remixer && `Remix: ${track.remixer}`].filter(Boolean).join(" · ")}
+          </span>
+        )}
+        {detalle && <span className="text-xs text-muted-2 truncate">{detalle}</span>}
+      </span>
+    );
+    return (
+      <div key={track.id} className="flex flex-col">
+        <div className="flex items-center gap-2 text-sm px-3 py-1.5 hover:bg-cream-soft">
+          <button
+            type="button"
+            onClick={() => togglePrevia(track)}
+            disabled={procesando}
+            aria-label={sonandoEsta ? `Pausar ${track.titulo}` : `Escuchar ${track.titulo}`}
+            title={sonandoEsta ? "Pausar" : "Escuchar"}
+            className="shrink-0 w-8 h-8 rounded-full bg-ink text-cream flex items-center justify-center appearance-none border-none cursor-pointer disabled:opacity-60 text-xs"
+          >
+            {cargandoEsta ? "…" : sonandoEsta ? "❚❚" : "▶"}
+          </button>
+          {seleccionable ? (
+            <label className="flex items-center gap-2 min-w-0 flex-1 cursor-pointer select-none py-1">
+              <input
+                type="checkbox"
+                checked={seleccion.has(track.id)}
+                onChange={() => toggleUno(track.id)}
+                disabled={procesando}
+                className="w-4 h-4 accent-accent shrink-0"
+              />
+              {textos}
+              {!generoFiltro && track.genero && (
+                <span className="ml-auto shrink-0 text-xs text-muted truncate max-w-[40%]">{track.genero}</span>
+              )}
+            </label>
+          ) : (
+            <div className="flex items-center gap-2 min-w-0 flex-1 py-1">
+              {textos}
+              {track.genero && (
+                <span className="ml-auto shrink-0 text-xs text-muted truncate max-w-[40%]">{track.genero}</span>
+              )}
+            </div>
+          )}
+        </div>
+        {esPrevia && !previaCargando && (
+          <div className="flex items-center gap-2 px-3 pb-2 text-xs text-muted">
+            <span className="w-10 text-right tabular-nums">{formatearDuracion(Math.floor(previaPos))}</span>
+            <input
+              type="range"
+              min={0}
+              max={previaDur || 0}
+              step={1}
+              value={Math.min(previaPos, previaDur || 0)}
+              onChange={(e) => {
+                const a = audioPreviaRef.current;
+                const v = Number(e.target.value);
+                if (a) a.currentTime = v;
+                setPreviaPos(v);
+              }}
+              aria-label={`Posición de ${track.titulo}`}
+              className="flex-1 min-w-0 accent-accent"
+            />
+            <span className="w-10 tabular-nums">{previaDur ? formatearDuracion(Math.floor(previaDur)) : "—"}</span>
+            <button
+              type="button"
+              onClick={detenerPrevia}
+              className="shrink-0 text-xs font-semibold text-muted hover:text-ink px-2 py-0.5 rounded-lg appearance-none bg-transparent border border-border-soft cursor-pointer"
+            >
+              Cerrar
+            </button>
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  const eqPorId = new Map(ecualizados.map((e) => [e.id, e.ecualizacion]));
 
   return (
     <div className="bg-card rounded-2xl border border-border-soft p-5 flex flex-col gap-3">
@@ -2068,77 +2210,7 @@ function VolumenPendientesPanel() {
           {previaError && <p className="text-sm text-accent font-medium m-0">{previaError}</p>}
 
           <div className="max-h-80 overflow-y-auto flex flex-col border border-border-soft rounded-xl divide-y divide-border-soft">
-            {filtrados.map((track) => {
-              const esPrevia = previaId === track.id;
-              const cargandoEsta = esPrevia && previaCargando;
-              const sonandoEsta = esPrevia && previaSonando;
-              return (
-                <div key={track.id} className="flex flex-col">
-                  <div className="flex items-center gap-2 text-sm px-3 py-1.5 hover:bg-cream-soft">
-                    <button
-                      type="button"
-                      onClick={() => togglePrevia(track)}
-                      disabled={procesando}
-                      aria-label={sonandoEsta ? `Pausar ${track.titulo}` : `Escuchar ${track.titulo}`}
-                      title={sonandoEsta ? "Pausar" : "Escuchar"}
-                      className="shrink-0 w-8 h-8 rounded-full bg-ink text-cream flex items-center justify-center appearance-none border-none cursor-pointer disabled:opacity-60 text-xs"
-                    >
-                      {cargandoEsta ? "…" : sonandoEsta ? "❚❚" : "▶"}
-                    </button>
-                    <label className="flex items-center gap-2 min-w-0 flex-1 cursor-pointer select-none py-1">
-                      <input
-                        type="checkbox"
-                        checked={seleccion.has(track.id)}
-                        onChange={() => toggleUno(track.id)}
-                        disabled={procesando}
-                        className="w-4 h-4 accent-accent shrink-0"
-                      />
-                      <span className="flex flex-col min-w-0">
-                        <span className="truncate">{track.titulo}</span>
-                        {(track.artista_original || track.remixer) && (
-                          <span className="text-xs text-muted truncate">
-                            {[track.artista_original, track.remixer && `Remix: ${track.remixer}`]
-                              .filter(Boolean)
-                              .join(" · ")}
-                          </span>
-                        )}
-                      </span>
-                      {!generoFiltro && track.genero && (
-                        <span className="ml-auto shrink-0 text-xs text-muted truncate max-w-[40%]">{track.genero}</span>
-                      )}
-                    </label>
-                  </div>
-                  {esPrevia && !previaCargando && (
-                    <div className="flex items-center gap-2 px-3 pb-2 text-xs text-muted">
-                      <span className="w-10 text-right tabular-nums">{formatearDuracion(Math.floor(previaPos))}</span>
-                      <input
-                        type="range"
-                        min={0}
-                        max={previaDur || 0}
-                        step={1}
-                        value={Math.min(previaPos, previaDur || 0)}
-                        onChange={(e) => {
-                          const a = audioPreviaRef.current;
-                          const v = Number(e.target.value);
-                          if (a) a.currentTime = v;
-                          setPreviaPos(v);
-                        }}
-                        aria-label={`Posición de ${track.titulo}`}
-                        className="flex-1 min-w-0 accent-accent"
-                      />
-                      <span className="w-10 tabular-nums">{previaDur ? formatearDuracion(Math.floor(previaDur)) : "—"}</span>
-                      <button
-                        type="button"
-                        onClick={detenerPrevia}
-                        className="shrink-0 text-xs font-semibold text-muted hover:text-ink px-2 py-0.5 rounded-lg appearance-none bg-transparent border border-border-soft cursor-pointer"
-                      >
-                        Cerrar
-                      </button>
-                    </div>
-                  )}
-                </div>
-              );
-            })}
+            {filtrados.map((track) => filaTema(track, true))}
             {filtrados.length === 0 && (
               <p className="text-sm text-muted m-0 px-3 py-2">No hay pendientes con ese género o esa búsqueda.</p>
             )}
@@ -2174,6 +2246,42 @@ function VolumenPendientesPanel() {
               </li>
             ))}
           </ul>
+        </div>
+      )}
+
+      {nivelados.length > 0 && (
+        <div className="flex flex-col gap-2 border-t border-border-soft pt-3">
+          <button
+            type="button"
+            onClick={() => setVerNivelados((v) => !v)}
+            aria-expanded={verNivelados}
+            className="self-start text-sm font-semibold text-ink appearance-none bg-transparent border-none p-0 cursor-pointer"
+          >
+            {verNivelados ? "▾" : "▸"} Ya nivelados ({nivelados.length})
+          </button>
+          {verNivelados && (
+            <>
+              <input
+                type="text"
+                value={busquedaNivelados}
+                onChange={(e) => setBusquedaNivelados(e.target.value)}
+                placeholder="Buscar por título, artista, remixer o género…"
+                className="px-3 py-2 rounded-lg border border-border text-sm bg-cream-soft"
+              />
+              <div className="max-h-80 overflow-y-auto flex flex-col border border-border-soft rounded-xl divide-y divide-border-soft">
+                {niveladosVisibles.map((track) =>
+                  filaTema(
+                    track,
+                    false,
+                    eqPorId.has(track.id) ? `Ecualización: ${eqPorId.get(track.id)}` : undefined,
+                  ),
+                )}
+                {niveladosVisibles.length === 0 && (
+                  <p className="text-sm text-muted m-0 px-3 py-2">No hay nivelados que coincidan con esa búsqueda.</p>
+                )}
+              </div>
+            </>
+          )}
         </div>
       )}
     </div>
