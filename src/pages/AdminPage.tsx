@@ -2006,10 +2006,10 @@ function VolumenPendientesPanel() {
   return (
     <div className="bg-card rounded-2xl border border-border-soft p-5 flex flex-col gap-3">
       <div>
-        <p className="font-semibold text-sm m-0">Nivelado de volumen (−8,8 LUFS)</p>
+        <p className="font-semibold text-sm m-0">Nivelado de volumen (−12 LUFS)</p>
         <p className="text-sm text-muted m-0">
-          Temas que todavía no están al volumen de baile (−8,8 LUFS): los que nunca se nivelaron y los
-          que se nivelaron antes a otro nivel (−14 o −9). Cada uno se baja, se reencoda a MP3 320 ya nivelado
+          Temas que todavía no están al volumen elegido (−12 LUFS): los que nunca se nivelaron y los
+          que se nivelaron antes a otro nivel (−14, −9 o −8,8). Cada uno se baja, se reencoda a MP3 320 ya nivelado
           y se vuelve a subir. De paso se ecualiza levemente: si sobran graves o faltan agudos al lado del tema de
           referencia, se corrige como mucho 2 dB. Tarda bastante más por tema que los otros backfills, así que con un
           catálogo grande conviene elegir tandas en vez de procesar todo de una. Los temas nuevos ya
