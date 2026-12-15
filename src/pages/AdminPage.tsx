@@ -1250,6 +1250,10 @@ function CatalogoCompletoTab() {
             .select(
               "id, titulo, remixer, artista_original, generos(nombre), bpm, estado, fecha_subida, subido_por, perfiles!tracks_subido_por_fkey(nombre_dj, email)",
             )
+            // Los borrados quedan en la tabla (estado 'eliminado', ver
+            // DELETE /tracks/{id} en el backend) solo por el historial;
+            // no se muestran en ningún lado, tampoco acá.
+            .neq("estado", "eliminado")
             .order("fecha_subida", { ascending: false })
             .range(desde, hasta),
         );

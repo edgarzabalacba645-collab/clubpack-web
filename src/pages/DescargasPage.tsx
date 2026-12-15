@@ -46,7 +46,8 @@ export default function DescargasPage() {
       try {
         const { data, error } = await supabase
           .from("descargas")
-          .select(`id, fecha, tracks(${SELECT_TRACK_RESUMEN})`)
+          .select(`id, fecha, tracks!inner(${SELECT_TRACK_RESUMEN}, estado)`)
+          .neq("tracks.estado", "eliminado")
           .order("fecha", { ascending: false })
           .limit(LIMITE);
         if (error) throw error;

@@ -344,8 +344,10 @@ export default function PlaylistsPage() {
         }>((desde, hasta) =>
           supabase
             .from("playlist_tracks")
-            .select(`playlist_id, orden, tracks(${SELECT_TRACK_RESUMEN})`)
+            .select(`playlist_id, orden, tracks!inner(${SELECT_TRACK_RESUMEN}, estado)`)
             .in("playlist_id", idsPlaylists)
+            // Un tema borrado (estado 'eliminado') desaparece de las listas.
+            .neq("tracks.estado", "eliminado")
             .order("playlist_id")
             .order("orden")
             .range(desde, hasta),

@@ -69,6 +69,7 @@ export default function MiCuentaPage() {
           .from("tracks")
           .select("id, titulo, remixer, fecha_subida")
           .eq("subido_por", session.user.id)
+          .neq("estado", "eliminado")
           .order("fecha_subida", { ascending: false })
           .limit(50);
         if (error) throw error;
@@ -85,7 +86,8 @@ export default function MiCuentaPage() {
       try {
         const { data, error } = await supabase
           .from("descargas")
-          .select("id, fecha, tracks(titulo, remixer)")
+          .select("id, fecha, tracks!inner(titulo, remixer, estado)")
+          .neq("tracks.estado", "eliminado")
           .eq("usuario_id", session.user.id)
           .order("fecha", { ascending: false })
           .limit(20);
