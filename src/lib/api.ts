@@ -347,6 +347,7 @@ export function fijarPortadaGenericaTrack(trackId: string) {
 export interface TrackPendienteVolumen {
   id: string;
   titulo: string;
+  genero?: string | null;
 }
 
 export function listarPendientesVolumen() {

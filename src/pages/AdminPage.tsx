@@ -1736,6 +1736,8 @@ function PortadaPendientesPanel() {
   );
 }
 
+const SIN_GENERO = "Sin género";
+
 function VolumenPendientesPanel() {
   const [pendientes, setPendientes] = useState<TrackPendienteVolumen[]>([]);
   const [cargando, setCargando] = useState(true);
@@ -1746,6 +1748,7 @@ function VolumenPendientesPanel() {
   // Qué corrigió la ecualización automática en cada tema de la última
   // tanda (lo devuelve el backend), para saber qué escuchar al probar.
   const [ecualizados, setEcualizados] = useState<{ titulo: string; ecualizacion: string }[]>([]);
+  const [generoFiltro, setGeneroFiltro] = useState("");
   const [ultimoErrorDetalle, setUltimoErrorDetalle] = useState<string | null>(null);
   // Con catálogos grandes (cientos de temas pendientes), tirar el botón
   // "procesar todo" de una podía tardar horas en el plan gratis de
@@ -1887,11 +1890,27 @@ function VolumenPendientesPanel() {
     }
   }
 
+  // Géneros presentes entre los pendientes, con cuántos temas tiene cada
+  // uno, para elegir tandas por género (pedido de Edgar del 15/12/2026).
+  const generosPendientes = useMemo(() => {
+    const cuenta = new Map<string, number>();
+    for (const t of pendientes) {
+      const g = t.genero || SIN_GENERO;
+      cuenta.set(g, (cuenta.get(g) ?? 0) + 1);
+    }
+    return [...cuenta.entries()].sort((a, b) =>
+      a[0] === SIN_GENERO ? 1 : b[0] === SIN_GENERO ? -1 : a[0].localeCompare(b[0], "es"),
+    );
+  }, [pendientes]);
+
   const filtrados = useMemo(() => {
     const q = busqueda.trim().toLowerCase();
-    if (!q) return pendientes;
-    return pendientes.filter((t) => t.titulo.toLowerCase().includes(q));
-  }, [pendientes, busqueda]);
+    return pendientes.filter(
+      (t) =>
+        (!generoFiltro || (t.genero || SIN_GENERO) === generoFiltro) &&
+        (!q || t.titulo.toLowerCase().includes(q)),
+    );
+  }, [pendientes, busqueda, generoFiltro]);
 
   const todosFiltradosSeleccionados = filtrados.length > 0 && filtrados.every((t) => seleccion.has(t.id));
 
@@ -2007,6 +2026,21 @@ function VolumenPendientesPanel() {
 
       {pendientes.length > 0 && (
         <>
+          <select
+            value={generoFiltro}
+            onChange={(e) => setGeneroFiltro(e.target.value)}
+            disabled={procesando}
+            aria-label="Género"
+            className="px-3 py-2 rounded-lg border border-border text-sm bg-cream-soft disabled:opacity-60"
+          >
+            <option value="">Todos los géneros ({pendientes.length})</option>
+            {generosPendientes.map(([g, n]) => (
+              <option key={g} value={g}>
+                {g} ({n})
+              </option>
+            ))}
+          </select>
+
           <input
             type="text"
             value={busqueda}
@@ -2026,6 +2060,7 @@ function VolumenPendientesPanel() {
             />
             <span>
               Seleccionar los {filtrados.length} que se ven
+              {generoFiltro && <span className="text-muted-2"> de {generoFiltro}</span>}
               {busqueda && <span className="text-muted-2"> (filtrados por "{busqueda}")</span>}
             </span>
           </label>
@@ -2059,6 +2094,9 @@ function VolumenPendientesPanel() {
                         className="w-4 h-4 accent-accent shrink-0"
                       />
                       <span className="truncate">{track.titulo}</span>
+                      {!generoFiltro && track.genero && (
+                        <span className="ml-auto shrink-0 text-xs text-muted truncate max-w-[40%]">{track.genero}</span>
+                      )}
                     </label>
                   </div>
                   {esPrevia && !previaCargando && (
@@ -2093,7 +2131,7 @@ function VolumenPendientesPanel() {
               );
             })}
             {filtrados.length === 0 && (
-              <p className="text-sm text-muted m-0 px-3 py-2">No hay pendientes que matcheen esa búsqueda.</p>
+              <p className="text-sm text-muted m-0 px-3 py-2">No hay pendientes con ese género o esa búsqueda.</p>
             )}
           </div>
 
