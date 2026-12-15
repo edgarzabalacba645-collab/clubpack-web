@@ -2152,7 +2152,7 @@ function VolumenPendientesPanel() {
         <p className="text-sm text-muted m-0">
           Temas que todavía no están al volumen elegido (−12 LUFS): los que nunca se nivelaron y los
           que se nivelaron antes a otro nivel (−14, −9 o −8,8). Cada uno se baja, se reencoda a MP3 320 ya nivelado
-          y se vuelve a subir. De paso se ecualiza levemente: si sobran graves o faltan agudos al lado del tema de
+          y se vuelve a subir. De paso se ecualiza levemente: si sobran o faltan graves, medios o agudos al lado del tema de
           referencia, se corrige como mucho 2 dB. Tarda bastante más por tema que los otros backfills, así que con un
           catálogo grande conviene elegir tandas en vez de procesar todo de una. Los temas nuevos ya
           se nivelan solos al subirlos. Mientras está nivelando, trata de evitar que la pantalla se
