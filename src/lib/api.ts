@@ -348,6 +348,8 @@ export interface TrackPendienteVolumen {
   id: string;
   titulo: string;
   genero?: string | null;
+  artista_original?: string | null;
+  remixer?: string | null;
 }
 
 export function listarPendientesVolumen() {

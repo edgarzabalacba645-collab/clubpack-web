@@ -1908,7 +1908,7 @@ function VolumenPendientesPanel() {
     return pendientes.filter(
       (t) =>
         (!generoFiltro || (t.genero || SIN_GENERO) === generoFiltro) &&
-        (!q || t.titulo.toLowerCase().includes(q)),
+        (!q || [t.titulo, t.artista_original, t.remixer].filter(Boolean).join(" ").toLowerCase().includes(q)),
     );
   }, [pendientes, busqueda, generoFiltro]);
 
@@ -2045,7 +2045,7 @@ function VolumenPendientesPanel() {
             type="text"
             value={busqueda}
             onChange={(e) => setBusqueda(e.target.value)}
-            placeholder="Buscar por título para elegir una tanda…"
+            placeholder="Buscar por título, artista o remixer…"
             disabled={procesando}
             className="px-3 py-2 rounded-lg border border-border text-sm bg-cream-soft disabled:opacity-60"
           />
@@ -2093,7 +2093,16 @@ function VolumenPendientesPanel() {
                         disabled={procesando}
                         className="w-4 h-4 accent-accent shrink-0"
                       />
-                      <span className="truncate">{track.titulo}</span>
+                      <span className="flex flex-col min-w-0">
+                        <span className="truncate">{track.titulo}</span>
+                        {(track.artista_original || track.remixer) && (
+                          <span className="text-xs text-muted truncate">
+                            {[track.artista_original, track.remixer && `Remix: ${track.remixer}`]
+                              .filter(Boolean)
+                              .join(" · ")}
+                          </span>
+                        )}
+                      </span>
                       {!generoFiltro && track.genero && (
                         <span className="ml-auto shrink-0 text-xs text-muted truncate max-w-[40%]">{track.genero}</span>
                       )}
