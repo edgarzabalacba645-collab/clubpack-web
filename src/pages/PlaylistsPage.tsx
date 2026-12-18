@@ -458,6 +458,8 @@ export default function PlaylistsPage() {
         archivos,
         `${nombreBase}.zip`,
         (hechos, total) => setProgresoZip({ hechos, total }),
+        // 01, 02, 03… adelante de cada tema, en el orden de la lista.
+        { numerar: true },
       );
       if (fallidos.length > 0) {
         setAviso(

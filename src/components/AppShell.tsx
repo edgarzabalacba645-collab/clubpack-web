@@ -99,6 +99,14 @@ function IconPlaylist() {
   );
 }
 
+function IconSesion() {
+  return (
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
+      <path d="M5 19v-5M10 19V9M15 19v-7M20 19V5" />
+    </svg>
+  );
+}
+
 function IconChat() {
   return (
     <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -592,6 +600,7 @@ const NAV_ITEMS_BASE: { to: string; label: string; icon: ReactNode }[] = [
   { to: "/descargas", label: "Descargas", icon: <IconDownloadNav /> },
   { to: "/sin-conexion", label: "Sin conexión", icon: <IconOffline /> },
   { to: "/playlists", label: "Listas", icon: <IconPlaylist /> },
+  { to: "/sesion", label: "Armar sesión", icon: <IconSesion /> },
   { to: "/top50", label: "Ranking", icon: <IconTrofeo /> },
   { to: "/chat", label: "Comunidad", icon: <IconChat /> },
   { to: "/herramientas", label: "Herramientas DJ", icon: <IconTools /> },
@@ -672,10 +681,10 @@ export default function AppShell() {
   // usuario Simple no sube temas aunque el admin tenga las subidas de
   // colaboradores habilitadas en general.
   const puedeVerBotonSubir = perfil?.rol === "admin" || (permiteSubidaColaboradores && esLicenciaDj(perfil));
-  // "Herramientas DJ" y "Descargas" quedan fuera del menú para licencia
+  // "Herramientas DJ", "Descargas" y "Armar sesión" quedan fuera del menú para licencia
   // Simple — ver HerramientasPage.tsx y DescargasPage.tsx, que además
   // tienen su propio gate por si alguien entra por URL directa.
-  const RUTAS_SOLO_DJ = ["/herramientas", "/descargas"];
+  const RUTAS_SOLO_DJ = ["/herramientas", "/descargas", "/sesion"];
   const navItems = NAV_ITEMS_BASE.filter((item) => !RUTAS_SOLO_DJ.includes(item.to) || esLicenciaDj(perfil));
   const { trackActual } = usePlayer();
   const navigate = useNavigate();

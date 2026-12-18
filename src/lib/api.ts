@@ -495,6 +495,35 @@ function descargarUrlConNombre(url: string, nombreArchivo: string) {
   a.remove();
 }
 
+/** Mismo nombre (sin extensión) que arma el backend en
+ * zip_utils.nombre_descarga: "Artista - Tema - Remixer". */
+export function nombreDescargaTrack(t: { titulo: string; artista_original: string | null; remixer: string | null }): string {
+  const piezas = [t.artista_original, t.titulo, t.remixer].map((p) => (p ?? "").trim()).filter(Boolean);
+  const limpio = piezas.join(" - ").replace(/[\\/*?:"<>|]/g, "").trim();
+  return limpio.slice(0, 120) || "track";
+}
+
+/**
+ * /tracks/zip devuelve los archivos en el orden que le da la base, no en
+ * el pedido. Esto los acomoda en el orden de `tracks` por el nombre de
+ * archivo (mismo armado que el backend). Lo que no se pueda emparejar
+ * queda al final, para no perder ningún tema.
+ */
+export function ordenarArchivosComoTracks(
+  archivos: ArchivoDescarga[],
+  tracks: { titulo: string; artista_original: string | null; remixer: string | null }[],
+): ArchivoDescarga[] {
+  const libres = [...archivos];
+  const ordenados: ArchivoDescarga[] = [];
+  for (const t of tracks) {
+    const base = nombreDescargaTrack(t);
+    let k = libres.findIndex((a) => a.nombre === `${base}.mp3`);
+    if (k === -1) k = libres.findIndex((a) => a.nombre.startsWith(`${base} (`) && a.nombre.endsWith(").mp3"));
+    if (k !== -1) ordenados.push(libres.splice(k, 1)[0]);
+  }
+  return [...ordenados, ...libres];
+}
+
 export interface ResultadoDescargaZip {
   fallidos: string[]; // nombres de los temas que no se pudieron incluir (link vencido, red, etc.)
 }
@@ -532,10 +561,17 @@ export async function descargarVariosComoZip(
   archivos: ArchivoDescarga[],
   nombreZip: string,
   onProgreso?: (hechos: number, total: number) => void,
+  opciones?: { numerar?: boolean },
 ): Promise<ResultadoDescargaZip> {
   const CONCURRENCIA = 6;
-  const entradas: Zippable = {};
+  // Cada archivo cae en su lugar (índice) y el .zip se arma al final en
+  // ese orden: los fetch en paralelo terminan en cualquier orden.
+  const porIndice: ([string, Uint8Array] | null)[] = archivos.map(() => null);
   const fallidos: string[] = [];
+  // numerar: "01 - Artista - Tema.mp3", "02 - …" en el orden de
+  // `archivos` (pedido de Edgar, 18/12/2026: el .zip de una lista o de
+  // una sesión con los temas en el orden en que van).
+  const ancho = archivos.length > 99 ? 3 : 2;
   const nombresUsados = new Set<string>();
   let hechos = 0;
 
@@ -548,7 +584,9 @@ export async function descargarVariosComoZip(
 
       // Si dos temas comparten nombre de archivo (puede pasar: mismo
       // título/remixer), que no se pisen uno a otro dentro del zip.
-      let nombre = archivo.nombre;
+      let nombre = opciones?.numerar
+        ? `${String(i + 1).padStart(ancho, "0")} - ${archivo.nombre}`
+        : archivo.nombre;
       if (nombresUsados.has(nombre)) {
         const punto = nombre.lastIndexOf(".");
         const base = punto === -1 ? nombre : nombre.slice(0, punto);
@@ -558,7 +596,7 @@ export async function descargarVariosComoZip(
       nombresUsados.add(nombre);
       // level: 0 — sin comprimir. El MP3 ya viene comprimido, intentar
       // recomprimirlo con zlib no ahorra casi nada y solo suma tiempo.
-      entradas[nombre] = [bytes, { level: 0 }];
+      porIndice[i] = [nombre, bytes];
     } catch {
       fallidos.push(archivo.nombre);
     }
@@ -577,6 +615,8 @@ export async function descargarVariosComoZip(
   }
   await Promise.all(Array.from({ length: Math.min(CONCURRENCIA, archivos.length) }, worker));
 
+  const entradas: Zippable = {};
+  for (const e of porIndice) if (e) entradas[e[0]] = [e[1], { level: 0 }];
   if (Object.keys(entradas).length === 0) {
     throw new Error("No se pudo bajar ninguno de los temas seleccionados.");
   }

@@ -5,6 +5,7 @@ import LoginPage from "./pages/LoginPage";
 import CatalogoPage from "./pages/CatalogoPage";
 import SubirTrackPage from "./pages/SubirTrackPage";
 import PlaylistsPage from "./pages/PlaylistsPage";
+import SesionPage from "./pages/SesionPage";
 import ChatPage from "./pages/ChatPage";
 import HerramientasPage from "./pages/HerramientasPage";
 import Top50Page from "./pages/Top50Page";
@@ -104,6 +105,7 @@ export default function App() {
             <Route path="/catalogo" element={<CatalogoPage />} />
             <Route path="/subir" element={<SubirTrackPage />} />
             <Route path="/playlists" element={<PlaylistsPage />} />
+            <Route path="/sesion" element={<SesionPage />} />
             <Route path="/chat" element={<ChatPage />} />
             <Route path="/herramientas" element={<HerramientasPage />} />
             <Route path="/top50" element={<Top50Page />} />
