@@ -1744,6 +1744,125 @@ const SIN_GENERO = "Sin género";
 // Debe coincidir con LOUDNORM_I del backend (app/audio.py).
 const OBJETIVO_LUFS = -12;
 
+type EstadoNiveladoAuto = {
+  desde: string | null;
+  hasta: string | null;
+  corriendo: boolean;
+  nivelados: number;
+  fallados: number;
+  pendientes: number;
+  largos: number;
+  actualizado: string | null;
+};
+
+function horaCorta(iso: string | null) {
+  if (!iso) return "";
+  return new Date(iso).toLocaleTimeString("es-AR", { hour: "2-digit", minute: "2-digit" });
+}
+
+/** Nivelado automático: el servidor nivela solo, un tema por vez, hasta la hora elegida. */
+function NivelacionAutomaticaPanel() {
+  const [estado, setEstado] = useState<EstadoNiveladoAuto | null>(null);
+  const [horas, setHoras] = useState(2);
+  const [ocupado, setOcupado] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function cargar() {
+    const { data, error } = await supabase.rpc("nivelado_auto_ver", { p_objetivo: -12 });
+    if (error) {
+      setError(error.message);
+      return;
+    }
+    const fila = Array.isArray(data) ? data[0] : data;
+    setEstado((fila as EstadoNiveladoAuto) ?? null);
+    setError(null);
+  }
+
+  useEffect(() => {
+    void cargar();
+    const id = window.setInterval(() => void cargar(), 30000);
+    return () => window.clearInterval(id);
+  }, []);
+
+  async function iniciar() {
+    setOcupado(true);
+    const { error } = await supabase.rpc("nivelado_auto_iniciar", { p_horas: horas });
+    setOcupado(false);
+    if (error) setError(error.message);
+    await cargar();
+  }
+
+  async function frenar() {
+    setOcupado(true);
+    const { error } = await supabase.rpc("nivelado_auto_frenar");
+    setOcupado(false);
+    if (error) setError(error.message);
+    await cargar();
+  }
+
+  return (
+    <div className="rounded-xl border border-border-soft bg-cream-soft p-3 flex flex-col gap-2">
+      <p className="text-sm font-semibold m-0">Nivelado automático</p>
+      <p className="text-xs text-muted m-0">
+        El servidor nivela solo, un tema por vez, sin que tengas la app abierta. Mientras corre
+        conviene no usar la app. Los temas de más de 20 minutos quedan afuera.
+      </p>
+      {estado && (
+        <div className="text-sm flex flex-col gap-0.5">
+          <span className="font-medium">
+            {estado.corriendo ? `Nivelando hasta las ${horaCorta(estado.hasta)}` : "Frenado"}
+          </span>
+          {estado.desde && (
+            <span>
+              Desde las {horaCorta(estado.desde)}: {estado.nivelados} nivelados, {estado.fallados}{" "}
+              fallaron
+            </span>
+          )}
+          <span className="text-muted">
+            Quedan {estado.pendientes} (y {estado.largos} de más de 20 min, afuera)
+          </span>
+        </div>
+      )}
+      <div className="flex flex-wrap items-center gap-2">
+        {estado?.corriendo ? (
+          <button
+            type="button"
+            className="self-start text-sm font-semibold text-ink px-4 py-2 rounded-full appearance-none bg-transparent border border-border cursor-pointer disabled:opacity-60"
+            disabled={ocupado}
+            onClick={() => void frenar()}
+          >
+            Frenar
+          </button>
+        ) : (
+          <>
+            <select
+              className="px-3 py-2 rounded-lg border border-border text-sm bg-card"
+              value={horas}
+              onChange={(e) => setHoras(Number(e.target.value))}
+              aria-label="Horas"
+            >
+              {[1, 2, 3, 4, 6, 8, 12].map((h) => (
+                <option key={h} value={h}>
+                  {h} {h === 1 ? "hora" : "horas"}
+                </option>
+              ))}
+            </select>
+            <button
+              type="button"
+              className="text-sm font-semibold bg-ink text-cream px-4 py-2 rounded-full appearance-none border-none cursor-pointer disabled:opacity-60"
+              disabled={ocupado || (estado?.pendientes ?? 0) === 0}
+              onClick={() => void iniciar()}
+            >
+              Nivelar solo
+            </button>
+          </>
+        )}
+      </div>
+      {error && <p className="text-xs text-accent font-medium m-0">{error}</p>}
+    </div>
+  );
+}
+
 function VolumenPendientesPanel() {
   const [pendientes, setPendientes] = useState<TrackPendienteVolumen[]>([]);
   const [cargando, setCargando] = useState(true);
@@ -2164,6 +2283,8 @@ function VolumenPendientesPanel() {
           app ni apagar la pantalla a mano mientras corre.
         </p>
       </div>
+
+      <NivelacionAutomaticaPanel />
 
       {error && <p className="text-sm text-accent font-medium m-0">{error}</p>}
       {ultimoErrorDetalle && (
