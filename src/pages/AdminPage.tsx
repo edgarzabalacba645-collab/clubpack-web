@@ -1757,7 +1757,11 @@ type EstadoNiveladoAuto = {
 
 function horaCorta(iso: string | null) {
   if (!iso) return "";
-  return new Date(iso).toLocaleTimeString("es-AR", { hour: "2-digit", minute: "2-digit" });
+  const d = new Date(iso);
+  const hora = d.toLocaleTimeString("es-AR", { hour: "2-digit", minute: "2-digit" });
+  if (d.toDateString() === new Date().toDateString()) return hora;
+  const fecha = d.toLocaleDateString("es-AR", { day: "2-digit", month: "2-digit", year: "numeric" });
+  return `${hora} del ${fecha}`;
 }
 
 /** Nivelado automático: el servidor nivela solo, un tema por vez, hasta la hora elegida. */
