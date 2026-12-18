@@ -15,6 +15,7 @@ import {
   MINUTOS_POR_GENERO_INICIAL,
   TEMAS_POR_GENERO_INICIAL,
   armarSesion,
+  borrarSesionLocal,
   cambiarTema,
   candidatosPrimera,
   duracionTotal,
@@ -245,6 +246,26 @@ export default function SesionPage() {
     guardarSesionLocal(cfg, nuevos, avisos);
   }
 
+  // "Nueva sesión" (pedido de Edgar, 18/12/2026): vuelve todo a cero —
+  // largo, géneros, BPM, artistas y la sesión armada — y olvida la que
+  // quedaba recordada en este equipo. Pide confirmación solo si hay algo
+  // que se perdería.
+  const hayAlgo = items.length > 0 || cfg.bloques.length > 0;
+  function nuevaSesion() {
+    if (hayAlgo && !window.confirm("¿Empezar una sesión nueva? Se borra la que armaste.")) return;
+    setCfg(CONFIG_INICIAL);
+    setItems([]);
+    setAvisos([]);
+    setGeneroAgregar("");
+    setEligiendoPrimera(null);
+    setBusquedaPrimera("");
+    setBusquedaArtista("");
+    setListaGuardadaId(null);
+    setNombreLista(`Sesión ${formatearFecha(new Date().toISOString())}`);
+    borrarSesionLocal();
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }
+
   async function guardarComoLista() {
     const nombre = nombreLista.trim();
     if (!nombre || items.length === 0) return;
@@ -352,11 +373,22 @@ export default function SesionPage() {
 
   return (
     <div className="flex flex-col gap-5">
-      <div>
-        <h1 className="font-display font-extrabold text-3xl tracking-[-0.5px] m-0">Armar sesión</h1>
-        <p className="text-muted text-sm mt-1 m-0">
-          Elegí el largo, los géneros en el orden en que van y cómo va el BPM.
-        </p>
+      <div className="flex items-start gap-3">
+        <div className="flex-1 min-w-0">
+          <h1 className="font-display font-extrabold text-3xl tracking-[-0.5px] m-0">Armar sesión</h1>
+          <p className="text-muted text-sm mt-1 m-0">
+            Elegí el largo, los géneros en el orden en que van y cómo va el BPM.
+          </p>
+        </div>
+        {hayAlgo && (
+          <button
+            type="button"
+            onClick={nuevaSesion}
+            className="shrink-0 text-sm font-semibold border border-border bg-transparent text-ink px-4 py-2 rounded-full appearance-none cursor-pointer"
+          >
+            Nueva sesión
+          </button>
+        )}
       </div>
 
       {error && <p className="text-sm text-accent font-medium m-0">{error}</p>}
@@ -814,6 +846,13 @@ export default function SesionPage() {
                 className="text-sm font-semibold border border-border bg-transparent text-ink px-4 py-2 rounded-full appearance-none cursor-pointer"
               >
                 ↻ Armar de nuevo
+              </button>
+              <button
+                type="button"
+                onClick={nuevaSesion}
+                className="text-sm font-semibold border border-border bg-transparent text-ink px-4 py-2 rounded-full appearance-none cursor-pointer"
+              >
+                Nueva sesión
               </button>
             </div>
             <div className="flex flex-wrap gap-2 items-center">

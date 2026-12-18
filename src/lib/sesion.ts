@@ -570,6 +570,15 @@ export function guardarSesionLocal(cfg: ConfigSesion, items: ItemSesion[], aviso
   }
 }
 
+/** Borra la sesión recordada en este equipo (botón "Nueva sesión"). */
+export function borrarSesionLocal() {
+  try {
+    localStorage.removeItem(CLAVE_LOCAL);
+  } catch {
+    // nada que hacer
+  }
+}
+
 export function leerSesionLocal(): SesionGuardadaLocal | null {
   try {
     const crudo = localStorage.getItem(CLAVE_LOCAL);
