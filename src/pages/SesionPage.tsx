@@ -83,6 +83,13 @@ function textoMinutos(m: number): string {
   return `${Number.isInteger(h) ? h : h.toFixed(1).replace(".", ",")} h`;
 }
 
+interface ListaPropia {
+  id: string;
+  nombre: string;
+  fecha_creacion: string;
+  trackIds: string[];
+}
+
 export default function SesionPage() {
   const { perfil, session } = useAuth();
   const puede = esLicenciaDj(perfil);
@@ -108,6 +115,11 @@ export default function SesionPage() {
   const [progresoZip, setProgresoZip] = useState<{ hechos: number; total: number } | null>(null);
   const [bajandoZip, setBajandoZip] = useState(false);
 
+  // Listas guardadas propias, con sus temas: para marcar los temas que ya
+  // están en otra lista y para "No repetir temas de" (pedido de Edgar,
+  // 18/12/2026: dos sesiones de la misma noche).
+  const [listas, setListas] = useState<ListaPropia[]>([]);
+
   const cola = useMemo(() => items.map((i) => i.track), [items]);
   const { acciones, escucha, favoritos } = useAccionesLista(cola);
 
@@ -119,6 +131,31 @@ export default function SesionPage() {
     }
     return m;
   }, [favoritos.metricas]);
+
+  async function cargarListas() {
+    const uid = session?.user.id;
+    if (!uid) return;
+    try {
+      const { data, error: errL } = await supabase
+        .from("playlists")
+        .select("id, nombre, fecha_creacion, playlist_tracks(track_id)")
+        .eq("creado_por", uid)
+        .order("fecha_creacion", { ascending: false });
+      if (errL) throw errL;
+      setListas(
+        ((data ?? []) as unknown as { id: string; nombre: string; fecha_creacion: string; playlist_tracks: { track_id: string }[] }[]).map(
+          (l) => ({ id: l.id, nombre: l.nombre, fecha_creacion: l.fecha_creacion, trackIds: (l.playlist_tracks ?? []).map((x) => x.track_id) }),
+        ),
+      );
+    } catch {
+      // sin listas: no hay marcas ni opción de no repetir, el resto anda igual
+    }
+  }
+
+  useEffect(() => {
+    if (puede) void cargarListas();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [puede, session?.user.id]);
 
   // Datos: géneros activos y todo el catálogo activo (liviano).
   useEffect(() => {
@@ -173,6 +210,26 @@ export default function SesionPage() {
   const porId = useMemo(() => new Map(tracks.map((t) => [t.id, t])), [tracks]);
   const nombreGenero = (id: string) => generos.find((g) => g.id === id)?.nombre ?? "Género";
 
+  // Temas a dejar afuera (listas elegidas en "No repetir temas de").
+  const excluidos = useMemo(() => {
+    const elegidas = new Set(cfg.excluirListas);
+    const ids = new Set<string>();
+    for (const l of listas) if (elegidas.has(l.id)) for (const t of l.trackIds) ids.add(t);
+    return ids;
+  }, [listas, cfg.excluirListas]);
+
+  // En qué otras listas está cada tema (sin contar la que se guardó desde
+  // esta misma sesión).
+  const listasPorTema = useMemo(() => {
+    const m = new Map<string, string[]>();
+    for (const l of listas) {
+      if (l.id === listaGuardadaId) continue;
+      for (const t of l.trackIds) m.set(t, [...(m.get(t) ?? []), l.nombre]);
+    }
+    return m;
+  }, [listas, listaGuardadaId]);
+  const repetidos = items.filter((i) => listasPorTema.has(i.track.id)).length;
+
   function actualizar(cambios: Partial<ConfigSesion>) {
     setCfg((c) => ({ ...c, ...cambios }));
   }
@@ -225,7 +282,7 @@ export default function SesionPage() {
 
   function armar() {
     if (!puedeArmar) return;
-    const r = armarSesion(tracks, cfg, nombreGenero, popularidad);
+    const r = armarSesion(tracks, cfg, nombreGenero, popularidad, excluidos);
     setItems(r.items);
     setAvisos(r.avisos);
     setListaGuardadaId(null);
@@ -236,7 +293,7 @@ export default function SesionPage() {
   }
 
   function cambiar(indice: number) {
-    const nuevos = cambiarTema(items, indice, tracks, cfg, popularidad);
+    const nuevos = cambiarTema(items, indice, tracks, cfg, popularidad, excluidos);
     if (!nuevos) {
       mostrarAviso("No hay otro tema de ese género que no esté ya en la sesión.");
       return;
@@ -286,6 +343,7 @@ export default function SesionPage() {
       if (errT) throw errT;
       setListaGuardadaId(lista.id as string);
       mostrarAviso(`Lista "${nombre}" guardada.`);
+      void cargarListas();
     } catch (e) {
       mostrarAviso(mensajeErrorAmigable(e), 6000);
     } finally {
@@ -806,6 +864,37 @@ export default function SesionPage() {
         </label>
       </section>
 
+      {/* 6. No repetir */}
+      {listas.length > 0 && (
+        <section className="bg-card rounded-2xl border border-border-soft p-4 flex flex-col gap-2.5">
+          <h2 className="font-display font-bold text-base m-0">6. No repetir temas de</h2>
+          <p className="text-xs text-muted m-0">
+            Elegí tus listas de esa noche (por ejemplo, otra sesión) y sus temas quedan afuera.
+          </p>
+          <div className="flex flex-wrap gap-2 max-h-48 overflow-y-auto">
+            {listas.map((l) => {
+              const activa = cfg.excluirListas.includes(l.id);
+              return (
+                <button
+                  key={l.id}
+                  type="button"
+                  className={`${claseChip(activa)} !py-1.5 !text-xs`}
+                  onClick={() =>
+                    actualizar({
+                      excluirListas: activa ? cfg.excluirListas.filter((x) => x !== l.id) : [...cfg.excluirListas, l.id],
+                    })
+                  }
+                >
+                  {activa ? "✓ " : ""}
+                  {l.nombre} ({l.trackIds.length})
+                </button>
+              );
+            })}
+          </div>
+          {excluidos.size > 0 && <p className="text-xs text-muted m-0">Quedan afuera {excluidos.size} temas.</p>}
+        </section>
+      )}
+
       <button
         type="button"
         onClick={armar}
@@ -827,6 +916,12 @@ export default function SesionPage() {
                 {bpmInicio != null && bpmFin != null && ` · ${formatearBpm(bpmInicio)} → ${formatearBpm(bpmFin)} BPM`}
               </p>
             </div>
+            {repetidos > 0 && (
+              <p className="text-xs text-accent m-0">
+                {repetidos === 1 ? "1 tema ya está" : `${repetidos} temas ya están`} en otras listas tuyas: tienen una marca, tocala
+                para ver en cuál, o cambialo con ↻.
+              </p>
+            )}
             {avisos.map((a) => (
               <p key={a} className="text-xs text-accent m-0">
                 {a}
@@ -908,6 +1003,17 @@ export default function SesionPage() {
                 const { indice, it } = g.items[i];
                 return (
                   <span className="flex items-center gap-1.5">
+                    {listasPorTema.has(it.track.id) && (
+                      <button
+                        type="button"
+                        onClick={() => mostrarAviso(`Ya está en: ${listasPorTema.get(it.track.id)!.join(", ")}`, 5000)}
+                        title={`Ya está en: ${listasPorTema.get(it.track.id)!.join(", ")}`}
+                        className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-accent/15 text-accent border-none appearance-none cursor-pointer max-w-[110px] truncate"
+                      >
+                        <span className="sm:hidden">En otra lista</span>
+                        <span className="hidden sm:inline">En {listasPorTema.get(it.track.id)![0]}</span>
+                      </button>
+                    )}
                     <span className="sm:hidden text-muted">{formatearBpm(it.track.bpm)}</span>
                     <span className="font-bold text-muted w-7 text-right">{numeroOrden(indice, items.length)}</span>
                     <button

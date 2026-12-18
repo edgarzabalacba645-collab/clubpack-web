@@ -53,6 +53,9 @@ export interface ConfigSesion {
   sinLargos: boolean;
   artistas: ModoArtistas;
   artistasElegidos: string[];
+  /** Listas guardadas cuyos temas no tienen que repetirse en esta sesión
+   *  (pedido de Edgar, 18/12/2026: otra sesión de la misma noche). */
+  excluirListas: string[];
 }
 
 export const LARGO_MAXIMO_SEG = 15 * 60;
@@ -77,6 +80,7 @@ export const CONFIG_INICIAL: ConfigSesion = {
   sinLargos: true,
   artistas: "top",
   artistasElegidos: [],
+  excluirListas: [],
 };
 
 export function nuevoBloque(genero_id: string, minutos: number, cantidad: number): BloqueGenero {
@@ -244,6 +248,7 @@ function temasDelBloque(
 
 interface Contexto {
   cfg: ConfigSesion;
+  /** Pool ya sin los temas de las listas a no repetir. */
   pool: Map<string, TrackResumen[]>;
   usados: Set<string>;
   top: Set<string>;
@@ -354,6 +359,7 @@ export function armarSesion(
   cfg: ConfigSesion,
   nombreGenero: (id: string) => string,
   popularidad: Popularidad = new Map(),
+  excluidos: Set<string> = new Set(),
 ): ResultadoSesion {
   const avisos: string[] = [];
   const porMinutos = cfg.modoTotal === "minutos";
@@ -361,7 +367,10 @@ export function armarSesion(
   const totalCanciones = Math.max(1, cfg.canciones);
   const ctx: Contexto = {
     cfg,
-    pool: prepararPool(tracks, cfg),
+    pool: prepararPool(
+      excluidos.size > 0 ? tracks.filter((t) => !excluidos.has(t.id)) : tracks,
+      cfg,
+    ),
     usados: new Set(),
     top: topPorGenero(tracks, popularidad),
     popularidad,
@@ -427,7 +436,12 @@ export function armarSesion(
           if (vuelta === 0 && bloque.primeraId) {
             t = lista.find((x) => x.id === bloque.primeraId && !ctx.usados.has(x.id)) ?? null;
             primeraElegida = !!t;
-            if (!t) avisos.push(`La primera canción elegida para ${nombreGenero(bloque.genero_id)} no está disponible: se eligió otra.`);
+            if (!t)
+              avisos.push(
+                excluidos.has(bloque.primeraId)
+                  ? `La primera canción elegida para ${nombreGenero(bloque.genero_id)} está en una lista que elegiste no repetir: se eligió otra.`
+                  : `La primera canción elegida para ${nombreGenero(bloque.genero_id)} no está disponible: se eligió otra.`,
+              );
           }
           if (!t) t = elegirPrimera(ctx, lista, obj, previo);
         } else {
@@ -506,10 +520,11 @@ export function cambiarTema(
   tracks: TrackResumen[],
   cfg: ConfigSesion,
   popularidad: Popularidad = new Map(),
+  excluidos: Set<string> = new Set(),
 ): ItemSesion[] | null {
   const actual = items[indice];
   if (!actual) return null;
-  const pool = prepararPool(tracks, cfg);
+  const pool = prepararPool(excluidos.size > 0 ? tracks.filter((t) => !excluidos.has(t.id)) : tracks, cfg);
   const bloque = actual.origen != null ? (cfg.bloques[actual.origen] ?? null) : null;
   const enSesion = new Set(items.map((i) => i.track.id));
   const lista = temasDelBloque(pool, cfg, actual.genero_id, bloque?.genero_id === actual.genero_id ? bloque : null).filter(
@@ -592,6 +607,7 @@ export function leerSesionLocal(): SesionGuardadaLocal | null {
       ...b,
     }));
     cfg.artistasElegidos = Array.isArray(cfg.artistasElegidos) ? cfg.artistasElegidos : [];
+    cfg.excluirListas = Array.isArray(cfg.excluirListas) ? cfg.excluirListas : [];
     const items = datos.items.map((i) => ({ ...i, origen: i.origen ?? null }));
     return { ...datos, cfg, items };
   } catch {
