@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { usePlayer } from "../lib/player";
-import { formatearDuracion } from "../lib/format";
+import { formatearBpm, formatearDuracion } from "../lib/format";
+import { useBpmKey } from "../lib/bpmKey";
 import { esLicenciaDj, useAuth } from "../lib/auth";
 import { abrirDescargaDirecta, ApiError, obtenerUrlDescarga } from "../lib/api";
 import { useFavoritos } from "../lib/favoritos";
@@ -54,6 +55,7 @@ export default function ReproductorExpandido({ onCerrar }: { onCerrar: () => voi
     obtenerProgresoActual,
     buscarPosicion,
   } = usePlayer();
+  const bpmKey = useBpmKey(trackActual);
   const { perfil } = useAuth();
   const { esFavorito, metricasDe, toggleFavorito } = useFavoritos();
 
@@ -197,6 +199,25 @@ export default function ReproductorExpandido({ onCerrar }: { onCerrar: () => voi
             </p>
           ))}
         </div>
+
+        {/* BPM y tonalidad (pedido de Edgar, 19/12/2026). */}
+        {(bpmKey.bpm != null || bpmKey.key) && (
+          <div className="flex items-center justify-center gap-4 text-sm tabular-nums -mt-2">
+            {bpmKey.bpm != null && (
+              <span>
+                <span className="text-muted text-xs tracking-wider mr-1.5">BPM</span>
+                <span className="font-semibold text-base">{formatearBpm(bpmKey.bpm)}</span>
+              </span>
+            )}
+            {bpmKey.bpm != null && bpmKey.key && <span className="w-px h-4 bg-border" aria-hidden="true" />}
+            {bpmKey.key && (
+              <span>
+                <span className="text-muted text-xs tracking-wider mr-1.5">KEY</span>
+                <span className="font-semibold text-base">{bpmKey.key}</span>
+              </span>
+            )}
+          </div>
+        )}
 
         <div className="w-full max-w-[320px] flex flex-col gap-1.5">
           <div

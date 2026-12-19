@@ -2,6 +2,7 @@ import { useState, type FormEvent, type ReactNode } from "react";
 import { NavLink, Outlet, useNavigate } from "react-router-dom";
 import { esLicenciaDj, useAuth } from "../lib/auth";
 import { useConfiguracionCatalogo } from "../lib/configCatalogo";
+import { useBpmKey } from "../lib/bpmKey";
 import { usePlayer } from "../lib/player";
 import { formatearDuracion } from "../lib/format";
 import { abrirDescargaDirecta, ApiError, obtenerUrlDescarga } from "../lib/api";
@@ -325,6 +326,7 @@ function BarraReproductor() {
     quitarDeCola,
   } = usePlayer();
   const { perfil } = useAuth();
+  const bpmKey = useBpmKey(trackActual);
   const [descargando, setDescargando] = useState(false);
   const [errorDescarga, setErrorDescarga] = useState<string | null>(null);
   const [colaAbierta, setColaAbierta] = useState(false);
@@ -389,10 +391,27 @@ function BarraReproductor() {
           alt={trackActual.titulo}
           className="shrink-0 w-9 h-9 rounded-lg object-cover"
         />
-        <div className="min-w-0">
+        <div className="min-w-0 flex-1">
           <div className="text-sm font-semibold truncate leading-tight">{trackActual.titulo}</div>
           {subtitulo && <div className="text-xs text-muted truncate leading-tight">{subtitulo}</div>}
         </div>
+        {/* BPM y tonalidad (pedido de Edgar, 19/12/2026). */}
+        {(bpmKey.bpm != null || bpmKey.key) && (
+          <span className="shrink-0 flex items-center gap-2 text-xs tabular-nums">
+            {bpmKey.bpm != null && (
+              <span>
+                <span className="text-muted text-[10px] tracking-wide">BPM </span>
+                <span className="font-semibold">{Math.round(bpmKey.bpm)}</span>
+              </span>
+            )}
+            {bpmKey.key && (
+              <span>
+                <span className="text-muted text-[10px] tracking-wide">KEY </span>
+                <span className="font-semibold">{bpmKey.key}</span>
+              </span>
+            )}
+          </span>
+        )}
       </button>
 
       <div className="flex items-center gap-3 sm:gap-4 overflow-hidden">

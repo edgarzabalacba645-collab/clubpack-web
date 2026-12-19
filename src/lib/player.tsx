@@ -57,6 +57,10 @@ export interface TrackCola {
   /** Key en R2 (ver components/Portada.tsx) — null si el track no tiene
    * carátula propia, en cuyo caso Portada ya muestra la genérica. */
   portada_url: string | null;
+  /** Opcionales: para mostrar BPM y tonalidad en el reproductor (ver
+   * lib/bpmKey.ts). Si faltan, se piden a la base. */
+  bpm?: number | null;
+  key_armonica?: string | null;
 }
 
 /** Lo que hace falta para reproducir un track puntual: la URL firmada
