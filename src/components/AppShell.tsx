@@ -308,6 +308,58 @@ function IconMezclar() {
  * importar a qué pantalla se vaya después. Solo se dibuja algo cuando
  * hay un track activo.
  */
+/**
+ * "Seguir donde estabas" (pedido de Edgar, 19/12/2026): si el celular
+ * cerró la app mientras sonaba algo, al volver a abrirla esta barra ofrece
+ * retomar el mismo tema, en el mismo segundo, con la misma cola.
+ */
+function AvisoSeguirDondeEstabas() {
+  const { sesionGuardada, retomarSesion, descartarSesion } = usePlayer();
+  const [cargando, setCargando] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  if (!sesionGuardada) return null;
+  const { track, seg } = sesionGuardada;
+
+  async function retomar() {
+    setCargando(true);
+    setError(null);
+    const err = await retomarSesion();
+    setCargando(false);
+    if (err) setError(err);
+  }
+
+  return (
+    <div className="fixed bottom-0 left-0 right-0 z-30 bg-card border-t border-border-soft px-4 sm:px-6 py-2 flex flex-col gap-1">
+      <div className="flex items-center gap-2.5 min-w-0">
+        <Portada path={track.portada_url} alt={track.titulo} className="shrink-0 w-9 h-9 rounded-lg object-cover" />
+        <div className="min-w-0 flex-1">
+          <div className="text-xs text-muted leading-tight">Seguir donde estabas</div>
+          <div className="text-sm font-semibold truncate leading-tight">
+            {track.titulo} <span className="text-muted font-normal tabular-nums">· {formatearDuracion(seg)}</span>
+          </div>
+        </div>
+        <button
+          type="button"
+          onClick={() => void retomar()}
+          disabled={cargando}
+          className="shrink-0 text-sm font-semibold bg-ink text-cream px-4 py-2 rounded-full appearance-none border-none cursor-pointer disabled:opacity-60"
+        >
+          {cargando ? "Cargando…" : "Seguir"}
+        </button>
+        <button
+          type="button"
+          onClick={descartarSesion}
+          aria-label="Descartar"
+          className="shrink-0 w-8 h-8 flex items-center justify-center rounded-full appearance-none bg-transparent border-none text-muted cursor-pointer"
+        >
+          <IconClose />
+        </button>
+      </div>
+      {error && <p className="text-xs text-accent font-medium m-0">{error}</p>}
+    </div>
+  );
+}
+
 function BarraReproductor() {
   const {
     trackActual,
@@ -360,7 +412,7 @@ function BarraReproductor() {
     }
   }
 
-  if (!trackActual) return null;
+  if (!trackActual) return <AvisoSeguirDondeEstabas />;
 
   const subtitulo = [
     trackActual.artista_original ? `Original: ${trackActual.artista_original}` : null,
@@ -705,7 +757,9 @@ export default function AppShell() {
   // tienen su propio gate por si alguien entra por URL directa.
   const RUTAS_SOLO_DJ = ["/herramientas", "/descargas", "/sesion"];
   const navItems = NAV_ITEMS_BASE.filter((item) => !RUTAS_SOLO_DJ.includes(item.to) || esLicenciaDj(perfil));
-  const { trackActual } = usePlayer();
+  const { trackActual: trackSonando, sesionGuardada } = usePlayer();
+  // La barra de abajo ocupa lo mismo sonando algo o con "Seguir donde estabas".
+  const trackActual = trackSonando ?? sesionGuardada;
   const navigate = useNavigate();
   const [busqueda, setBusqueda] = useState("");
   // Drawer de celular: lo abre/cierra el botón hamburguesa del header.

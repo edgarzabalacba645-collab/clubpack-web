@@ -9,8 +9,65 @@ import {
 } from "react";
 import WaveSurfer from "wavesurfer.js";
 import { supabase } from "./supabase";
-import { liberarUrlReproduccion } from "./offline";
+import { liberarUrlReproduccion, obtenerUrlReproduccion } from "./offline";
 import { urlImagen, urlImagenCacheada } from "./api";
+
+/**
+ * "Seguir donde estabas" (pedido de Edgar, 19/12/2026): Android/HyperOS a
+ * veces cierra Chrome entero a mitad de un tema (memoria, ahorro de
+ * batería) y al volver a abrir la app arrancaba de cero. Mientras suena
+ * algo se guarda en localStorage la cola, el tema y el segundo; si la app
+ * se vuelve a abrir sin nada sonando, la barra de abajo ofrece retomar
+ * con un toque (hace falta el toque: Chrome no deja arrancar audio solo).
+ * Se borra cuando el usuario cierra el reproductor o la cola termina.
+ */
+const CLAVE_SEGUIR = "playlist_seguir_donde_estabas";
+const VIGENCIA_SEGUIR_MS = 24 * 60 * 60 * 1000;
+const MAX_COLA_GUARDADA = 300;
+
+export interface SesionGuardada {
+  track: TrackCola;
+  cola: TrackCola[];
+  seg: number;
+  guardado: number;
+}
+
+function soloCamposCola(t: TrackCola): TrackCola {
+  return {
+    id: t.id,
+    titulo: t.titulo,
+    artista_original: t.artista_original,
+    remixer: t.remixer,
+    duracion_seg: t.duracion_seg,
+    portada_url: t.portada_url,
+    bpm: t.bpm ?? null,
+    key_armonica: t.key_armonica ?? null,
+  };
+}
+
+function leerSesionGuardada(): SesionGuardada | null {
+  try {
+    const crudo = localStorage.getItem(CLAVE_SEGUIR);
+    if (!crudo) return null;
+    const s = JSON.parse(crudo) as SesionGuardada;
+    if (!s?.track?.id || !Array.isArray(s.cola) || Date.now() - s.guardado > VIGENCIA_SEGUIR_MS) {
+      localStorage.removeItem(CLAVE_SEGUIR);
+      return null;
+    }
+    return s;
+  } catch {
+    return null;
+  }
+}
+
+function escribirSesionGuardada(s: SesionGuardada | null) {
+  try {
+    if (s) localStorage.setItem(CLAVE_SEGUIR, JSON.stringify(s));
+    else localStorage.removeItem(CLAVE_SEGUIR);
+  } catch {
+    /* sin localStorage no hay "seguir donde estabas", nada más */
+  }
+}
 
 /** Imagen de la pantalla bloqueada cuando el tema no tiene portada propia
  * (o todavía no llegó su URL firmada): el ícono de la app. */
@@ -296,6 +353,13 @@ interface PlayerContextValue {
   obtenerProgresoActual: () => number;
   /** Salta la reproducción a un segundo puntual del tema actual. */
   buscarPosicion: (seg: number) => void;
+  /** Lo que sonaba cuando la app se cerró sola (ver CLAVE_SEGUIR) — null
+   * si no hay nada para retomar o ya hay algo sonando. */
+  sesionGuardada: SesionGuardada | null;
+  /** Retoma la sesión guardada (mismo tema, cola y segundo). Devuelve un
+   * mensaje de error si no se pudo, o null. */
+  retomarSesion: () => Promise<string | null>;
+  descartarSesion: () => void;
 }
 
 const PlayerContext = createContext<PlayerContextValue | null>(null);
@@ -352,6 +416,10 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     setColaVisible(nueva);
   }, []);
   const resolverUrlRef = useRef<((id: string) => Promise<ResolucionTrack>) | null>(null);
+  const [sesionGuardada, setSesionGuardada] = useState<SesionGuardada | null>(() => leerSesionGuardada());
+  // Segundo al que saltar cuando cargue el tema retomado (ver retomarSesion).
+  const saltoPendienteRef = useRef<{ id: string; seg: number } | null>(null);
+  const ultimoGuardadoRef = useRef(0);
   const modoContinuoRef = useRef(modoContinuo);
   modoContinuoRef.current = modoContinuo;
   // El id del track actual, en un ref aparte: lo necesita el handler de
@@ -366,6 +434,38 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   // también se registran una sola vez.
   const trackActualRef = useRef<TrackReproduccion | null>(null);
   trackActualRef.current = trackActual;
+
+  // "Seguir donde estabas" (ver CLAVE_SEGUIR): anota tema, cola y segundo.
+  const guardarSesion = useCallback((seg: number) => {
+    const actual = trackActualRef.current;
+    if (!actual) return;
+    const cola = colaRef.current;
+    const idx = cola.findIndex((t) => t.id === actual.id);
+    const tramo = idx >= 0 ? cola.slice(idx, idx + MAX_COLA_GUARDADA) : [actual];
+    escribirSesionGuardada({
+      track: soloCamposCola(actual),
+      cola: tramo.map(soloCamposCola),
+      seg: Math.max(0, Math.floor(seg)),
+      guardado: Date.now(),
+    });
+    ultimoGuardadoRef.current = Date.now();
+  }, []);
+  const guardarSesionRef = useRef(guardarSesion);
+  guardarSesionRef.current = guardarSesion;
+  // Tema nuevo: se anota en el segundo 0 (el timeupdate lo va corriendo).
+  // Sin tema después de haber tenido uno (cerró el reproductor o terminó
+  // la cola): ya no hay nada que retomar. El null del arranque no borra
+  // nada — justamente es lo que hay que ofrecer retomar.
+  const huboTrackRef = useRef(false);
+  useEffect(() => {
+    if (trackActual) {
+      huboTrackRef.current = true;
+      setSesionGuardada(null);
+      guardarSesion(0);
+    } else if (huboTrackRef.current) {
+      escribirSesionGuardada(null);
+    }
+  }, [trackActual?.id, guardarSesion]); // eslint-disable-line react-hooks/exhaustive-deps
   // URL del PRÓXIMO tema de la cola, pedida de antemano (ver el effect más
   // abajo) — para que al terminar un tema no haya que esperar un fetch de
   // red justo en ese instante. Con la pantalla bloqueada, ese hueco async
@@ -892,6 +992,12 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
 
       ws.on("ready", (duracion) => {
         setDuracionRealSeg(duracion);
+        // Retomar donde estaba (ver retomarSesion): salta al segundo guardado.
+        const salto = saltoPendienteRef.current;
+        if (salto) {
+          saltoPendienteRef.current = null;
+          if (salto.id === trackActualIdRef.current && salto.seg < duracion - 3) ws!.setTime(salto.seg);
+        }
         // El <audio> ya tiene el src del tema nuevo: las URLs de temas
         // anteriores ya no las usa nadie (ver urlsPorLiberarRef).
         liberarUrlsViejas(false);
@@ -998,6 +1104,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
         // pasar por React — ver el comentario grande en
         // progresoListenersRef sobre por qué.
         progresoListenersRef.current.forEach((fn) => fn(posicion));
+        if (Date.now() - ultimoGuardadoRef.current > 5000) guardarSesionRef.current(posicion);
       });
       ws.on("pause", () => {
         // ¿Esta pausa la pedimos nosotros (ver pausaIntencionalRef, seteado
@@ -1446,6 +1553,33 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     wsRef.current?.setTime(seg);
   }, []);
 
+  const retomarSesion = useCallback(async (): Promise<string | null> => {
+    const s = sesionGuardada;
+    if (!s) return null;
+    try {
+      const r = await obtenerUrlReproduccion(s.track.id);
+      saltoPendienteRef.current = s.seg > 3 ? { id: s.track.id, seg: s.seg - 2 } : null;
+      reproducir(
+        { ...s.track, url: r.url, duracion_seg: r.duracion_seg ?? s.track.duracion_seg, peaks: r.peaks },
+        {
+          cola: s.cola,
+          resolverUrl: async (id) => {
+            const x = await obtenerUrlReproduccion(id);
+            return { url: x.url, duracion_seg: x.duracion_seg, peaks: x.peaks };
+          },
+        },
+      );
+      return null;
+    } catch (e) {
+      return e instanceof Error && e.message ? e.message : "No se pudo retomar el tema.";
+    }
+  }, [sesionGuardada, reproducir]);
+
+  const descartarSesion = useCallback(() => {
+    escribirSesionGuardada(null);
+    setSesionGuardada(null);
+  }, []);
+
   return (
     <PlayerContext.Provider
       value={{
@@ -1469,6 +1603,9 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
         suscribirseProgreso,
         obtenerProgresoActual,
         buscarPosicion,
+        sesionGuardada: trackActual ? null : sesionGuardada,
+        retomarSesion,
+        descartarSesion,
       }}
     >
       {children}
