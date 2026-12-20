@@ -24,6 +24,24 @@ interface MovimientoDrive {
   track_id: string | null;
 }
 
+interface SubidoDrive {
+  id: number;
+  fecha: string;
+  archivo: string | null;
+  genero: string | null;
+  motivo: string | null;
+  en_tanda: boolean;
+}
+
+interface TandaDrive {
+  inicio: string | null;
+  fin: string | null;
+  detectados: number | null;
+  a_subir: number | null;
+  procesados: number | null;
+  conteo: Partial<Record<MovimientoDrive["resultado"], number>>;
+}
+
 interface EstadoDrive {
   carpeta_id: string | null;
   activo: boolean;
@@ -33,10 +51,12 @@ interface EstadoDrive {
   pedido_revision: string | null;
   corriendo_desde: string | null;
   ultimo_resumen: string | null;
+  tanda?: TandaDrive;
+  subidos?: SubidoDrive[];
   log: MovimientoDrive[];
 }
 
-type Filtro = "todos" | MovimientoDrive["resultado"];
+type Filtro = "todos" | Exclude<MovimientoDrive["resultado"], "subido">;
 
 const ROTULOS: Record<MovimientoDrive["resultado"], string> = {
   subido: "Subido",
@@ -58,6 +78,7 @@ export default function SubidaDrivePanel() {
   const [aviso, setAviso] = useState<string | null>(null);
   const [ocupado, setOcupado] = useState(false);
   const [filtro, setFiltro] = useState<Filtro>("todos");
+  const [soloTanda, setSoloTanda] = useState(false);
   const inputRef = useRef<HTMLInputElement | null>(null);
 
   async function cargar() {
@@ -72,7 +93,7 @@ export default function SubidaDrivePanel() {
 
   useEffect(() => {
     void cargar();
-    const id = window.setInterval(() => void cargar(), 30000);
+    const id = window.setInterval(() => void cargar(), 15000);
     return () => window.clearInterval(id);
   }, []);
 
@@ -114,8 +135,12 @@ export default function SubidaDrivePanel() {
   }
 
   const log = useMemo(
-    () => (estado?.log ?? []).filter((m) => filtro === "todos" || m.resultado === filtro),
+    () => (estado?.log ?? []).filter((m) => m.resultado !== "subido" && (filtro === "todos" || m.resultado === filtro)),
     [estado, filtro],
+  );
+  const subidos = useMemo(
+    () => (estado?.subidos ?? []).filter((s) => !soloTanda || s.en_tanda),
+    [estado, soloTanda],
   );
   const cuentas = useMemo(() => {
     const c: Record<string, number> = {};
@@ -217,10 +242,55 @@ export default function SubidaDrivePanel() {
         {error && <p className="text-sm text-accent font-medium m-0">{error}</p>}
       </div>
 
+      {estado?.tanda?.inicio && <CuadroTanda tanda={estado.tanda} enCurso={revisando} />}
+
       <div className="bg-card rounded-2xl border border-border-soft p-5 flex flex-col gap-3">
-        <p className="text-base font-semibold m-0">Qué pasó con cada archivo</p>
+        <div className="flex items-center justify-between gap-2 flex-wrap">
+          <p className="text-base font-semibold m-0">Últimos subidos</p>
+          <div className="flex gap-1">
+            {[
+              { v: false, t: "Últimos 50" },
+              { v: true, t: "Solo esta tanda" },
+            ].map((o) => (
+              <button
+                key={o.t}
+                type="button"
+                onClick={() => setSoloTanda(o.v)}
+                className={`text-xs font-semibold px-3 py-1.5 rounded-full appearance-none border-none cursor-pointer ${
+                  soloTanda === o.v ? "bg-ink text-cream" : "bg-cream-soft text-muted"
+                }`}
+              >
+                {o.t}
+              </button>
+            ))}
+          </div>
+        </div>
+        {subidos.length === 0 ? (
+          <p className="text-sm text-muted m-0">
+            {soloTanda ? "En esta tanda todavía no se subió ninguno." : "Todavía no se subió ninguno."}
+          </p>
+        ) : (
+          <ul className="flex flex-col gap-2 m-0 pl-0 list-none">
+            {subidos.map((s) => (
+              <li key={s.id} className="flex flex-col gap-0.5 border-b border-border-soft pb-2">
+                <span className="text-sm font-medium break-words">
+                  {nombreSubido(s)}
+                </span>
+                <span className="text-[11px] text-muted">
+                  {formatearFechaHora(s.fecha)}
+                  {s.genero ? ` · ${s.genero}` : ""}
+                  {s.en_tanda ? " · esta tanda" : ""}
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+
+      <div className="bg-card rounded-2xl border border-border-soft p-5 flex flex-col gap-3">
+        <p className="text-base font-semibold m-0">Duplicados, por revisar y errores</p>
         <div className="flex flex-wrap gap-1">
-          {(["todos", "subido", "duplicado", "revisar", "error"] as Filtro[]).map((f) => (
+          {(["todos", "duplicado", "revisar", "error"] as Filtro[]).map((f) => (
             <button
               key={f}
               type="button"
@@ -229,12 +299,12 @@ export default function SubidaDrivePanel() {
                 filtro === f ? "bg-ink text-cream" : "bg-cream-soft text-muted"
               }`}
             >
-              {f === "todos" ? `Todos (${estado?.log.length ?? 0})` : `${ROTULOS[f]} (${cuentas[f] ?? 0})`}
+              {f === "todos" ? `Todos (${log.length})` : `${ROTULOS[f]} (${cuentas[f] ?? 0})`}
             </button>
           ))}
         </div>
         {log.length === 0 ? (
-          <p className="text-sm text-muted m-0">Todavía no hay movimientos.</p>
+          <p className="text-sm text-muted m-0">Nada por acá.</p>
         ) : (
           <ul className="flex flex-col gap-2 m-0 pl-0 list-none">
             {log.map((m) => (
@@ -257,4 +327,68 @@ export default function SubidaDrivePanel() {
       </div>
     </div>
   );
+}
+
+function CuadroTanda({ tanda, enCurso }: { tanda: TandaDrive; enCurso: boolean }) {
+  const aSubir = tanda.a_subir ?? 0;
+  const procesados = Math.min(tanda.procesados ?? 0, aSubir);
+  const faltan = Math.max(aSubir - procesados, 0);
+  const pct = aSubir > 0 ? Math.round((procesados / aSubir) * 100) : 100;
+  const c = tanda.conteo ?? {};
+  const terminada = !enCurso && tanda.fin != null;
+  return (
+    <div className="bg-card rounded-2xl border border-border-soft p-5 flex flex-col gap-3">
+      <p className="text-base font-semibold m-0">{terminada ? "Última tanda" : "Tanda en curso"}</p>
+      <span className="text-sm text-muted">
+        Empezó {formatearFechaHora(tanda.inicio)}
+        {terminada ? ` · terminó ${formatearFechaHora(tanda.fin)}` : ""}
+      </span>
+      {tanda.detectados == null ? (
+        <p className="text-sm m-0">Revisando qué hay en la carpeta…</p>
+      ) : (
+        <>
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+            <Dato titulo="Detectados" valor={tanda.detectados} />
+            <Dato titulo="Para subir" valor={aSubir} />
+            <Dato titulo="Subidos" valor={c.subido ?? 0} />
+            <Dato titulo="Faltan" valor={terminada ? 0 : faltan} />
+          </div>
+          {aSubir > 0 && (
+            <div className="flex flex-col gap-1">
+              <div className="h-2 rounded-full bg-cream-soft overflow-hidden">
+                <div className="h-full bg-accent" style={{ width: `${terminada ? 100 : pct}%` }} />
+              </div>
+              <span className="text-xs text-muted">
+                {terminada
+                  ? faltan > 0
+                    ? `Quedaron ${faltan} para la próxima revisión.`
+                    : "Se procesaron todos."
+                  : `${procesados} de ${aSubir} procesados`}
+              </span>
+            </div>
+          )}
+          <span className="text-xs text-muted">
+            Duplicados: {c.duplicado ?? 0} · Por revisar: {c.revisar ?? 0} · Con error: {c.error ?? 0}
+          </span>
+        </>
+      )}
+    </div>
+  );
+}
+
+function Dato({ titulo, valor }: { titulo: string; valor: number }) {
+  return (
+    <div className="bg-cream-soft rounded-xl px-3 py-2 flex flex-col">
+      <span className="text-[11px] text-muted">{titulo}</span>
+      <span className="text-lg font-semibold">{valor}</span>
+    </div>
+  );
+}
+
+/** "Publicado como Tema · Artista · remix X en Género." → "Tema · Artista · remix X" */
+function nombreSubido(s: SubidoDrive): string {
+  let t = (s.motivo ?? "").replace(/^Publicado como /, "");
+  const corte = s.genero ? t.lastIndexOf(` en ${s.genero}.`) : -1;
+  if (corte > 0) t = t.slice(0, corte);
+  return t || s.archivo || "";
 }
