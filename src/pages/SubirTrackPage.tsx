@@ -38,6 +38,9 @@ export default function SubirTrackPage() {
     setUsarCaratulaOriginal,
     confirmoDuplicado,
     setConfirmoDuplicado,
+    repetidosPrevios,
+    subirIgualRepetido,
+    descartarRepetido,
     error,
     tituloSubido,
     reiniciarTodo,
@@ -301,7 +304,46 @@ export default function SubirTrackPage() {
           </div>
         </div>
 
-        {fase === "formulario" && (
+        {fase === "formulario" && repetidosPrevios && repetidosPrevios.length > 0 && (
+          <div className="bg-accent/5 border border-accent/30 rounded-xl p-4 flex flex-col gap-3">
+            <p className="text-sm font-semibold text-accent m-0">
+              Este tema ya está en PLAYLIST, con el mismo remixer, artista y versión:
+            </p>
+            <ul className="flex flex-col gap-1 m-0 pl-0 list-none">
+              {repetidosPrevios.map((d) => (
+                <li key={d.id} className="text-sm flex flex-col gap-0.5">
+                  <span className="font-medium">{d.titulo}</span>
+                  <span className="text-xs text-muted">
+                    Artista: {d.artista_original || "—"} · Remixer: {d.remixer || "—"} · Género:{" "}
+                    {d.genero || "—"}
+                  </span>
+                </li>
+              ))}
+            </ul>
+            <p className="text-xs text-muted m-0">
+              No se subió nada. Si es otra versión, cambiale la versión en el título, por ejemplo
+              "Tema (Extended)".
+            </p>
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={descartarRepetido}
+                className="text-sm font-semibold bg-ink text-cream px-4 py-2 rounded-full appearance-none border-none cursor-pointer"
+              >
+                No subirlo
+              </button>
+              <button
+                type="button"
+                onClick={() => void subirIgualRepetido()}
+                className="text-sm font-semibold text-ink px-4 py-2 rounded-full appearance-none bg-transparent border border-border cursor-pointer"
+              >
+                Subir igual
+              </button>
+            </div>
+          </div>
+        )}
+
+        {fase === "formulario" && !(repetidosPrevios && repetidosPrevios.length > 0) && (
           <button
             type="button"
             onClick={handleAnalizar}
@@ -415,7 +457,13 @@ export default function SubirTrackPage() {
                         {d.genero || "—"} · Duración: {d.duracion_seg != null ? formatearDuracion(d.duracion_seg) : "—"}
                       </span>
                     </div>
-                    <span className="text-xs text-muted shrink-0">{Math.round(d.similitud)}% similar</span>
+                    <span className="text-xs text-muted shrink-0">
+                      {d.motivo === "repetido"
+                        ? "Mismo tema y versión"
+                        : d.motivo === "mismo_archivo"
+                          ? "Mismo archivo"
+                          : `${Math.round(d.similitud)}% similar`}
+                    </span>
                   </li>
                 ))}
               </ul>

@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 import { supabase } from "./supabase";
-import { ApiError, analizarTrack, confirmarSubida, type DuplicadoCandidato } from "./api";
+import { ApiError, analizarTrack, chequearRepetido, confirmarSubida, type DuplicadoCandidato } from "./api";
 import { mensajeErrorAmigable, tituloDesdeNombreArchivo } from "./format";
 import { ordenarGenerosAlfabetico, type Genero } from "./types";
 
@@ -30,6 +30,8 @@ export interface FilaMasiva {
   tieneCaratulaOriginal: boolean;
   caratulaPreview: string | null;
   usarCaratulaOriginal: boolean;
+  /** Ya se le avisó que es un repetido: si se vuelve a analizar, se sube igual. */
+  repetidoAvisado: boolean;
 }
 
 function idFila(): string {
@@ -131,6 +133,7 @@ export function CargaMasivaProvider({ children }: { children: ReactNode }) {
       tieneCaratulaOriginal: false,
       caratulaPreview: null,
       usarCaratulaOriginal: true,
+      repetidoAvisado: false,
     }));
     setFilas((prev) => [...prev, ...nuevas]);
   }
@@ -178,8 +181,39 @@ export function CargaMasivaProvider({ children }: { children: ReactNode }) {
 
   async function analizarUna(fila: FilaMasiva) {
     actualizarFila(fila.id, { estado: "analizando", error: null });
+    // Mismo tema y versión ya en PLAYLIST: se avisa sin subir el archivo.
+    // Si la fila ya tenía ese aviso, volver a analizarla la sube igual.
+    if (!fila.repetidoAvisado) {
+      try {
+        const { repetidos } = await chequearRepetido(
+          fila.titulo.trim(),
+          fila.artistaOriginal.trim(),
+          fila.remixer.trim(),
+        );
+        if (repetidos.length > 0) {
+          const r = repetidos[0];
+          actualizarFila(fila.id, {
+            estado: "error",
+            repetidoAvisado: true,
+            error:
+              `Ya está en PLAYLIST con el mismo remixer, artista y versión: ${r.titulo}` +
+              `${r.artista_original ? ` · ${r.artista_original}` : ""}${r.remixer ? ` · remix ${r.remixer}` : ""}. ` +
+              "No se subió. Si igual lo querés, volvé a analizarlo.",
+          });
+          return;
+        }
+      } catch {
+        // sigue con la subida normal
+      }
+    }
     try {
-      const resultado = await analizarTrack(fila.archivo, fila.titulo.trim(), fila.remixer.trim());
+      const resultado = await analizarTrack(
+        fila.archivo,
+        fila.titulo.trim(),
+        fila.remixer.trim(),
+        null,
+        fila.artistaOriginal.trim() || null,
+      );
       actualizarFila(fila.id, {
         estado: "revision",
         stagingId: resultado.staging_id,

@@ -87,6 +87,8 @@ export interface DuplicadoCandidato {
   genero: string | null;
   duracion_seg: number | null;
   similitud: number;
+  /** "repetido" = mismo remixer + artista + tema + versión; "mismo_archivo" = mismo archivo. */
+  motivo?: "repetido" | "mismo_archivo" | null;
 }
 
 export interface AnalisisTrack {
@@ -154,11 +156,13 @@ export function analizarTrack(
   // analizar — ver SubirTrackPage/subida.tsx. null/undefined = no
   // recortar nada (lo de siempre).
   recorteFinSeg?: number | null,
+  artistaOriginal?: string | null,
 ): Promise<AnalisisTrack> {
   const form = new FormData();
   form.append("file", file);
   form.append("titulo", titulo);
   form.append("remixer", remixer);
+  if (artistaOriginal) form.append("artista_original", artistaOriginal);
   if (recorteFinSeg != null) form.append("recorte_fin_seg", String(recorteFinSeg));
   return apiFetchJson<AnalisisTrack>("/tracks/analyze", { method: "POST", body: form });
 }
@@ -169,6 +173,23 @@ export function analizarTrack(
 // el mismo confirmarSubida de acá abajo.
 export function analizarDesdeChat(mensajeId: string): Promise<AnalisisTrack> {
   return apiFetchJson<AnalisisTrack>(`/chat/mensajes/${mensajeId}/analizar`, { method: "POST" });
+}
+
+/**
+ * ¿Ya está este mismo tema y versión en PLAYLIST? (mismo remixer + artista +
+ * tema + versión). Se pregunta ANTES de mandar el archivo, así un repetido
+ * no se sube ni se analiza.
+ */
+export function chequearRepetido(titulo: string, artistaOriginal: string, remixer: string) {
+  return apiFetchJson<{ repetidos: DuplicadoCandidato[] }>("/tracks/chequear-repetido", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      titulo,
+      artista_original: artistaOriginal || null,
+      remixer: remixer || null,
+    }),
+  });
 }
 
 export function confirmarSubida(body: ConfirmarSubidaBody) {

@@ -54,6 +54,7 @@ import type {
 import { ordenarGenerosAlfabetico, type Genero } from "../lib/types";
 import Portada from "../components/Portada";
 import ModalRecorteSilencio from "../components/ModalRecorteSilencio";
+import SubidaDrivePanel from "../components/SubidaDrivePanel";
 import OndaMiniatura, { olvidarOnda } from "../components/OndaMiniatura";
 import { renombrarGeneroOffline } from "../lib/offline";
 import { usePlayer } from "../lib/player";
@@ -68,6 +69,7 @@ type Tab =
   | "herramientas"
   | "duplicados"
   | "catalogo"
+  | "drive"
   | "suscripcion"
   | "uso";
 
@@ -78,6 +80,7 @@ const TABS: { id: Tab; etiqueta: string }[] = [
   { id: "herramientas", etiqueta: "Herramientas DJ" },
   { id: "duplicados", etiqueta: "Duplicados" },
   { id: "catalogo", etiqueta: "Catálogo completo" },
+  { id: "drive", etiqueta: "Subida Drive" },
   { id: "suscripcion", etiqueta: "Suscripción" },
   { id: "uso", etiqueta: "Uso y costos" },
 ];
@@ -110,6 +113,7 @@ export default function AdminPage() {
       {tab === "herramientas" && <HerramientasTab />}
       {tab === "duplicados" && <DuplicadosTab />}
       {tab === "catalogo" && <CatalogoCompletoTab />}
+      {tab === "drive" && <SubidaDrivePanel />}
       {tab === "suscripcion" && <SuscripcionAdminTab />}
       {tab === "uso" && <UsoTab />}
     </div>

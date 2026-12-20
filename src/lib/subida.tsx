@@ -1,6 +1,14 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 import { supabase } from "./supabase";
-import { ApiError, analizarDesdeChat, analizarTrack, confirmarSubida, type AnalisisTrack } from "./api";
+import {
+  ApiError,
+  analizarDesdeChat,
+  analizarTrack,
+  chequearRepetido,
+  confirmarSubida,
+  type AnalisisTrack,
+  type DuplicadoCandidato,
+} from "./api";
 import { mensajeErrorAmigable, tituloDesdeNombreArchivo } from "./format";
 import { ordenarGenerosAlfabetico, type Genero } from "./types";
 import type { ValorRecorte } from "../components/EditorRecorteSilencio";
@@ -42,6 +50,10 @@ interface SubidaContextValue {
   setUsarCaratulaOriginal: (v: boolean) => void;
   confirmoDuplicado: boolean;
   setConfirmoDuplicado: (v: boolean) => void;
+  /** Temas iguales (mismo remixer + artista + tema + versión) encontrados ANTES de mandar el archivo. */
+  repetidosPrevios: DuplicadoCandidato[] | null;
+  subirIgualRepetido: () => Promise<void>;
+  descartarRepetido: () => void;
   error: string | null;
   tituloSubido: string;
 
@@ -94,6 +106,7 @@ export function SubidaProvider({ children }: { children: ReactNode }) {
   const [analisis, setAnalisis] = useState<AnalisisTrack | null>(null);
   const [usarCaratulaOriginal, setUsarCaratulaOriginal] = useState(true);
   const [confirmoDuplicado, setConfirmoDuplicado] = useState(false);
+  const [repetidosPrevios, setRepetidosPrevios] = useState<DuplicadoCandidato[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [tituloSubido, setTituloSubido] = useState("");
 
@@ -140,6 +153,7 @@ export function SubidaProvider({ children }: { children: ReactNode }) {
     setAnalisis(null);
     setUsarCaratulaOriginal(true);
     setConfirmoDuplicado(false);
+    setRepetidosPrevios(null);
     setError(null);
     setFase("formulario");
   }
@@ -154,7 +168,20 @@ export function SubidaProvider({ children }: { children: ReactNode }) {
   }
 
   async function handleAnalizar() {
+    await analizar(false);
+  }
+
+  async function subirIgualRepetido() {
+    await analizar(true);
+  }
+
+  function descartarRepetido() {
+    setRepetidosPrevios(null);
+  }
+
+  async function analizar(aunqueEsteRepetido: boolean) {
     setError(null);
+    setRepetidosPrevios(null);
     if (!archivo) {
       setError("Elegí un archivo de audio primero.");
       return;
@@ -165,8 +192,30 @@ export function SubidaProvider({ children }: { children: ReactNode }) {
     }
 
     setFase("analizando");
+    // Antes de mandar el archivo: si ya está el mismo tema y versión
+    // (mismo remixer + artista + tema + versión), se avisa y no se sube
+    // nada salvo que el usuario elija subirlo igual. Si el chequeo falla
+    // (servidor viejo, sin conexión) se sigue como siempre.
+    if (!aunqueEsteRepetido) {
+      try {
+        const { repetidos } = await chequearRepetido(titulo.trim(), artistaOriginal.trim(), remixer.trim());
+        if (repetidos.length > 0) {
+          setRepetidosPrevios(repetidos);
+          setFase("formulario");
+          return;
+        }
+      } catch {
+        // sigue con la subida normal
+      }
+    }
     try {
-      const resultado = await analizarTrack(archivo, titulo.trim(), remixer.trim(), recorte?.finSeg ?? null);
+      const resultado = await analizarTrack(
+        archivo,
+        titulo.trim(),
+        remixer.trim(),
+        recorte?.finSeg ?? null,
+        artistaOriginal.trim() || null,
+      );
       setAnalisis(resultado);
       if (resultado.bpm_detectado != null) {
         setBpmManual(
@@ -293,6 +342,9 @@ export function SubidaProvider({ children }: { children: ReactNode }) {
         setUsarCaratulaOriginal,
         confirmoDuplicado,
         setConfirmoDuplicado,
+        repetidosPrevios,
+        subirIgualRepetido,
+        descartarRepetido,
         error,
         tituloSubido,
         reiniciarTodo,
