@@ -1,6 +1,6 @@
 import { Link } from "react-router-dom";
 import { useEffect, useRef } from "react";
-import { CAMELOT_KEYS, formatearDuracion, tituloDesdeNombreArchivo } from "../lib/format";
+import { CAMELOT_KEYS, datosDesdeNombreArchivo, formatearDuracion } from "../lib/format";
 import { useAuth, esLicenciaDj } from "../lib/auth";
 import { useConfiguracionCatalogo } from "../lib/configCatalogo";
 import { useSubida } from "../lib/subida";
@@ -178,9 +178,17 @@ export default function SubirTrackPage() {
             onChange={(e) => {
               const f = e.target.files?.[0] ?? null;
               setArchivo(f);
-              // Precarga el título a partir del nombre del archivo, igual
-              // que en la carga masiva — el DJ lo puede corregir después.
-              if (f) setTitulo(tituloDesdeNombreArchivo(f.name));
+              // Reparte el nombre del archivo en Título, Artista y Remixer
+              // (mismo formato que la subida desde Drive). Se puede
+              // corregir antes de analizar.
+              if (f) {
+                const d = datosDesdeNombreArchivo(f.name);
+                setTitulo(d.titulo);
+                if (d.repartido) {
+                  setArtistaOriginal(d.artistaOriginal);
+                  setRemixer(d.remixer);
+                }
+              }
             }}
             className="hidden"
             id="archivo"
@@ -234,9 +242,24 @@ export default function SubirTrackPage() {
           </div>
 
           <div className="flex flex-col gap-1.5">
-            <label htmlFor="artistaOriginal" className="text-xs font-semibold text-body">
-              Artista original
-            </label>
+            <div className="flex items-center justify-between gap-2">
+              <label htmlFor="artistaOriginal" className="text-xs font-semibold text-body">
+                Artista original
+              </label>
+              {fase === "formulario" && (artistaOriginal || remixer) && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const a = artistaOriginal;
+                    setArtistaOriginal(remixer);
+                    setRemixer(a);
+                  }}
+                  className="text-xs font-semibold text-accent bg-transparent border-none p-0 cursor-pointer"
+                >
+                  ⇄ Cambiar con remixer
+                </button>
+              )}
+            </div>
             <input
               id="artistaOriginal"
               type="text"

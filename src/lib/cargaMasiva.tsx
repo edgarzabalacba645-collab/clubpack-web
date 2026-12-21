@@ -1,7 +1,7 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 import { supabase } from "./supabase";
 import { ApiError, analizarTrack, chequearRepetido, confirmarSubida, type DuplicadoCandidato } from "./api";
-import { mensajeErrorAmigable, tituloDesdeNombreArchivo } from "./format";
+import { datosDesdeNombreArchivo, mensajeErrorAmigable } from "./format";
 import { ordenarGenerosAlfabetico, type Genero } from "./types";
 
 export type EstadoFila = "pendiente" | "analizando" | "revision" | "subiendo" | "listo" | "error";
@@ -107,20 +107,22 @@ export function CargaMasivaProvider({ children }: { children: ReactNode }) {
 
   function agregarArchivos(lista: FileList | null) {
     if (!lista || lista.length === 0) return;
-    const nuevas: FilaMasiva[] = Array.from(lista).map((archivo) => ({
+    const nuevas: FilaMasiva[] = Array.from(lista).map((archivo) => {
+      // Título, Artista y Remixer repartidos desde el nombre del archivo
+      // (mismo formato que la subida desde Drive); se corrigen en la fila.
+      const datos = datosDesdeNombreArchivo(archivo.name);
+      return {
       id: idFila(),
       archivo,
       estado: "pendiente",
       error: null,
-      titulo: tituloDesdeNombreArchivo(archivo.name),
-      artistaOriginal: "",
-      // Arranca vacío a propósito, NO con el nombre de DJ del perfil — en
-      // la carga masiva no todos los temas son remixes propios, y que se
-      // precargara el nombre de Edgar en cada fila terminaba subiendo
-      // temas ajenos con su nombre como remixer sin querer. Para poner
-      // el mismo remixer en todas las filas de una, está el campo
-      // "remixerMasivo" (más abajo) que lo aplica a demanda.
-      remixer: "",
+      titulo: datos.titulo,
+      artistaOriginal: datos.artistaOriginal,
+      // Sale del nombre del archivo, nunca del nombre de DJ del perfil:
+      // precargar el nombre de Edgar terminaba subiendo temas ajenos con su
+      // nombre como remixer. Para poner el mismo remixer en todas las filas
+      // está "remixerMasivo" (más abajo).
+      remixer: datos.remixer,
       generoId: "",
       keyArmonica: "",
       bpm: "",
@@ -134,7 +136,8 @@ export function CargaMasivaProvider({ children }: { children: ReactNode }) {
       caratulaPreview: null,
       usarCaratulaOriginal: true,
       repetidoAvisado: false,
-    }));
+      } satisfies FilaMasiva;
+    });
     setFilas((prev) => [...prev, ...nuevas]);
   }
 

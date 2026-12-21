@@ -9,7 +9,7 @@ import {
   type AnalisisTrack,
   type DuplicadoCandidato,
 } from "./api";
-import { mensajeErrorAmigable, tituloDesdeNombreArchivo } from "./format";
+import { datosDesdeNombreArchivo, mensajeErrorAmigable } from "./format";
 import { ordenarGenerosAlfabetico, type Genero } from "./types";
 import type { ValorRecorte } from "../components/EditorRecorteSilencio";
 
@@ -242,9 +242,10 @@ export function SubidaProvider({ children }: { children: ReactNode }) {
     // archivo a mano.
     setError(null);
     setArchivo(null);
-    setTitulo(tituloDesdeNombreArchivo(nombreOriginal));
-    setArtistaOriginal("");
-    setRemixer("");
+    const datos = datosDesdeNombreArchivo(nombreOriginal);
+    setTitulo(datos.titulo);
+    setArtistaOriginal(datos.artistaOriginal);
+    setRemixer(datos.remixer);
     setGeneroId("");
     setKeyArmonica("");
     setBpmManual("");

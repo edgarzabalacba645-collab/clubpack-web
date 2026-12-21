@@ -14,6 +14,65 @@ export function tituloDesdeNombreArchivo(nombre: string): string {
   return titulo;
 }
 
+export interface DatosNombreArchivo {
+  titulo: string;
+  artistaOriginal: string;
+  remixer: string;
+  /** true si el nombre siguió el formato "Remixer - Artista - Tema (Versión)" y se repartió en campos. */
+  repartido: boolean;
+}
+
+function armarTitulo(tema: string, version: string | null): string {
+  const t = tema.replace(/\s+/g, " ").trim();
+  let v = (version ?? "").replace(/\s+/g, " ").trim();
+  if (v.startsWith("(") && v.endsWith(")")) v = v.slice(1, -1).trim();
+  return v ? `${t} (${v})` : t;
+}
+
+/**
+ * Reparte el nombre del archivo en Título, Artista y Remixer con la MISMA
+ * regla que la subida desde Drive (app/claves.py del backend):
+ *   - 4 partes: Remixer - Artista - Tema - Versión
+ *   - 3 partes: Remixer - Artista - Tema (Versión)   (si el tema termina con paréntesis)
+ *               Artista - Tema - Versión            (si no)
+ *   - 2 partes: Artista - Tema (Versión opcional)
+ * La versión queda en el título entre paréntesis; la original no lleva nada.
+ * Si el nombre no sigue el formato, se devuelve solo el título (como antes).
+ * Dos partes son ambiguas ("Remixer - Tema (Versión)" de TubeSync): se toma
+ * como Artista, igual que Drive, y el formulario tiene un botón para pasarlo
+ * a Remixer.
+ */
+export function datosDesdeNombreArchivo(nombre: string): DatosNombreArchivo {
+  const soloTitulo = { titulo: tituloDesdeNombreArchivo(nombre), artistaOriginal: "", remixer: "", repartido: false };
+  let base = nombre.replace(/\.[A-Za-z0-9]{2,5}$/, "").replace(/_+/g, " ").trim();
+  base = base.replace(/^\d{1,3}\s*(?:[._)]|-\s)\s*/, "").trim();
+  const partes = base.split(/\s+[-–—]\s+/).map((p) => p.trim());
+  if (partes.some((p) => !p)) return soloTitulo;
+  let remixer = "";
+  let artista = "";
+  let tema = "";
+  let version: string | null = null;
+  if (partes.length === 4) {
+    [remixer, artista, tema, version] = partes;
+  } else if (partes.length === 3) {
+    if (/^.*\S\s*\([^()]+\)\s*$/.test(partes[2])) {
+      [remixer, artista, tema] = partes;
+    } else {
+      [artista, tema, version] = partes;
+    }
+  } else if (partes.length === 2) {
+    [artista, tema] = partes;
+  } else {
+    return soloTitulo;
+  }
+  return {
+    titulo: armarTitulo(tema, version),
+    artistaOriginal: artista.replace(/\s+/g, " ").trim(),
+    remixer: remixer.replace(/\s+/g, " ").trim(),
+    repartido: true,
+  };
+}
+
 export function formatearDuracion(seg: number | null): string {
   if (seg == null) return "—";
   const m = Math.floor(seg / 60);
