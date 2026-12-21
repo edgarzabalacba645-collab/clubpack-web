@@ -1069,7 +1069,9 @@ export default function CatalogoPage() {
           tema por el chat en vez de simplemente no poder subirlo. Además
           exige licencia DJ: a un Simple no le compete este aviso, nunca
           podría subir aunque las subidas estuvieran abiertas. */}
-      {!permiteSubidaColaboradores && perfil?.rol !== "admin" && esLicenciaDj(perfil) && (
+      {/* Un DJ marcado como excepción (sql/029_excepcion_subida_dj.sql)
+          sí puede subir, así que a él no se le muestra. */}
+      {!permiteSubidaColaboradores && perfil?.rol !== "admin" && esLicenciaDj(perfil) && !perfil?.puede_subir_excepcion && (
         <p className="text-sm bg-accent/10 border border-accent/30 rounded-xl px-4 py-3 m-0">
           👋 Hola DJs: por ahora la subida de temas al catálogo está suspendida. Si tenés un
           tema para sumar, compartilo por el{" "}

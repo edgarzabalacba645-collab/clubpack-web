@@ -1,7 +1,7 @@
 import { Link } from "react-router-dom";
 import { useEffect, useRef } from "react";
 import { CAMELOT_KEYS, datosDesdeNombreArchivo, formatearDuracion } from "../lib/format";
-import { useAuth, esLicenciaDj } from "../lib/auth";
+import { useAuth, esLicenciaDj, puedeSubirTemas } from "../lib/auth";
 import { useConfiguracionCatalogo } from "../lib/configCatalogo";
 import { useSubida } from "../lib/subida";
 import CargaMasiva from "../components/CargaMasiva";
@@ -98,7 +98,9 @@ export default function SubirTrackPage() {
   // podría llegar igual escribiendo /subir directo. El rechazo real (el
   // que de verdad importa) es el de RLS/backend al confirmar — esto es
   // solo para no mostrarle un formulario que después le va a fallar.
-  if (!cargandoConfig && perfil?.rol !== "admin" && !permiteSubidaColaboradores) {
+  // Un DJ marcado como excepción por el admin pasa igual
+  // (sql/029_excepcion_subida_dj.sql).
+  if (!cargandoConfig && !puedeSubirTemas(perfil, permiteSubidaColaboradores)) {
     return (
       <div className="flex flex-col items-start gap-3 py-10 max-w-md">
         <h1 className="font-display font-extrabold text-2xl tracking-[-0.5px] m-0">

@@ -133,7 +133,10 @@ function UsuariosTab() {
   const { session } = useAuth();
   const [usuarios, setUsuarios] = useState<Perfil[]>([]);
   const [ediciones, setEdiciones] = useState<
-    Record<string, { rol: Rol; estado_suscripcion: EstadoSuscripcion; tipo_licencia: TipoLicencia }>
+    Record<
+      string,
+      { rol: Rol; estado_suscripcion: EstadoSuscripcion; tipo_licencia: TipoLicencia; puede_subir_excepcion: boolean }
+    >
   >({});
   const [cargando, setCargando] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -157,7 +160,12 @@ function UsuariosTab() {
         Object.fromEntries(
           lista.map((u) => [
             u.id,
-            { rol: u.rol, estado_suscripcion: u.estado_suscripcion, tipo_licencia: u.tipo_licencia },
+            {
+              rol: u.rol,
+              estado_suscripcion: u.estado_suscripcion,
+              tipo_licencia: u.tipo_licencia,
+              puede_subir_excepcion: u.puede_subir_excepcion === true,
+            },
           ]),
         ),
       );
@@ -173,15 +181,21 @@ function UsuariosTab() {
     if (!edicion) return;
     setGuardandoId(u.id);
     setError(null);
+    // La excepción de subida solo tiene sentido para un DJ que no es
+    // admin (sql/029_excepcion_subida_dj.sql): si pasa a Simple o a
+    // admin, se guarda apagada para que no quede marcada de más.
+    const excepcion =
+      edicion.tipo_licencia === "dj" && edicion.rol !== "admin" ? edicion.puede_subir_excepcion : false;
     try {
-      const { error } = await supabase
-        .from("perfiles")
-        .update({
-          rol: edicion.rol,
-          estado_suscripcion: edicion.estado_suscripcion,
-          tipo_licencia: edicion.tipo_licencia,
-        })
-        .eq("id", u.id);
+      const cambios: Partial<Perfil> = {
+        rol: edicion.rol,
+        estado_suscripcion: edicion.estado_suscripcion,
+        tipo_licencia: edicion.tipo_licencia,
+      };
+      // Solo se manda si cambió, así este guardado sigue andando aunque
+      // la columna todavía no exista en la base.
+      if (excepcion !== (u.puede_subir_excepcion === true)) cambios.puede_subir_excepcion = excepcion;
+      const { error } = await supabase.from("perfiles").update(cambios).eq("id", u.id);
       if (error) throw error;
       setUsuarios((prev) =>
         prev.map((p) =>
@@ -191,10 +205,12 @@ function UsuariosTab() {
                 rol: edicion.rol,
                 estado_suscripcion: edicion.estado_suscripcion,
                 tipo_licencia: edicion.tipo_licencia,
+                puede_subir_excepcion: excepcion,
               }
             : p,
         ),
       );
+      setEdiciones((prev) => ({ ...prev, [u.id]: { ...edicion, puede_subir_excepcion: excepcion } }));
     } catch (e) {
       setError(mensajeErrorAmigable(e));
     } finally {
@@ -237,6 +253,10 @@ function UsuariosTab() {
         ya estaban antes de agregar esto quedaron todas en DJ — las nuevas arrancan en Simple.
       </p>
       <p className="text-xs text-muted-2 m-0">
+        "Puede subir (excepción)": con las subidas a suscriptores cerradas (pestaña Catálogo), el DJ
+        marcado igual puede subir temas. El resto de los DJ sigue viendo el aviso de subida suspendida.
+      </p>
+      <p className="text-xs text-muted-2 m-0">
         "Borrar" es definitivo: se va de esta lista, pierde el acceso y su cuenta de login se borra
         por completo (su email queda libre para registrarse de nuevo si quiere). Sus temas subidos y
         su historial de pagos no se tocan, quedan sin usuario asociado.
@@ -249,11 +269,14 @@ function UsuariosTab() {
             rol: u.rol,
             estado_suscripcion: u.estado_suscripcion,
             tipo_licencia: u.tipo_licencia,
+            puede_subir_excepcion: u.puede_subir_excepcion === true,
           };
+        const muestraExcepcion = edicion.tipo_licencia === "dj" && edicion.rol !== "admin";
         const huboCambios =
           edicion.rol !== u.rol ||
           edicion.estado_suscripcion !== u.estado_suscripcion ||
-          edicion.tipo_licencia !== u.tipo_licencia;
+          edicion.tipo_licencia !== u.tipo_licencia ||
+          (muestraExcepcion && edicion.puede_subir_excepcion !== (u.puede_subir_excepcion === true));
         return (
           <div key={u.id} className="bg-card rounded-2xl border border-border-soft p-4 flex flex-wrap items-center gap-4">
             <div className="min-w-[160px] flex-1">
@@ -309,6 +332,28 @@ function UsuariosTab() {
                 </option>
               ))}
             </select>
+
+            {/* Excepción de subida (sql/029_excepcion_subida_dj.sql): con las
+                subidas cerradas, este DJ igual puede subir. Solo DJ no admin. */}
+            {muestraExcepcion && (
+              <label
+                className="flex items-center gap-1.5 text-xs font-semibold text-body cursor-pointer shrink-0"
+                title="Con las subidas cerradas, este DJ igual puede subir temas. El resto sigue viendo el aviso."
+              >
+                <input
+                  type="checkbox"
+                  checked={edicion.puede_subir_excepcion}
+                  onChange={(e) =>
+                    setEdiciones((prev) => ({
+                      ...prev,
+                      [u.id]: { ...edicion, puede_subir_excepcion: e.target.checked },
+                    }))
+                  }
+                  className="accent-[var(--color-accent)]"
+                />
+                Puede subir (excepción)
+              </label>
+            )}
 
             {/* El usuario puede pedir cambio de licencia desde Suscripción
                 (ver SuscripcionPage) sin que eso toque tipo_licencia todavía
@@ -1413,6 +1458,8 @@ function CatalogoCompletoTab() {
 function ControlSubidasPanel() {
   const { session } = useAuth();
   const [config, setConfig] = useState<ConfiguracionCatalogo | null>(null);
+  // DJs marcados como excepción en Usuarios (sql/029_excepcion_subida_dj.sql).
+  const [excepciones, setExcepciones] = useState<string[]>([]);
   const [cargando, setCargando] = useState(true);
   const [guardando, setGuardando] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -1432,6 +1479,16 @@ function ControlSubidasPanel() {
         .maybeSingle();
       if (error) throw error;
       setConfig(data as ConfiguracionCatalogo | null);
+      // Si la columna todavía no existe, simplemente no hay excepciones.
+      const { data: marcados } = await supabase
+        .from("perfiles")
+        .select("nombre_dj, email")
+        .eq("puede_subir_excepcion", true)
+        .eq("tipo_licencia", "dj")
+        .neq("rol", "admin");
+      setExcepciones(
+        ((marcados ?? []) as Pick<Perfil, "nombre_dj" | "email">[]).map((m) => m.nombre_dj || m.email || "Sin nombre"),
+      );
     } catch (e) {
       setError(mensajeErrorAmigable(e));
     } finally {
@@ -1474,6 +1531,13 @@ function ControlSubidasPanel() {
             : "Las subidas quedan cerradas: solo el admin puede subir temas. El botón \"Subir Temas\" se oculta " +
               "para el resto, y si alguien intenta entrar igual, se le pide que mande el tema por el chat."}
         </p>
+        {!habilitado && (
+          <p className="text-xs text-muted-2 mt-1 mb-0">
+            {excepciones.length > 0
+              ? `Excepciones (sí pueden subir): ${excepciones.join(", ")}. Se marcan en la pestaña Usuarios.`
+              : "Sin excepciones. Para dejar subir a un DJ puntual, marcá \"Puede subir (excepción)\" en la pestaña Usuarios."}
+          </p>
+        )}
       </div>
 
       {error && <p className="text-sm text-accent font-medium m-0">{error}</p>}

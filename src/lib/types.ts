@@ -21,6 +21,10 @@ export interface Perfil {
   // en la página de Suscripción (su elección) — distinto de
   // tipo_licencia, que es la otorgada y solo la cambia un admin.
   tipo_licencia_solicitada: TipoLicencia | null;
+  // Ver sql/029_excepcion_subida_dj.sql. Marca del admin: este DJ puede
+  // subir aunque las subidas de colaboradores estén cerradas. Opcional
+  // por si la web llega antes que el SQL (sin la columna = sin excepción).
+  puede_subir_excepcion?: boolean;
   mp_subscription_id: string | null;
   fecha_alta: string;
 }

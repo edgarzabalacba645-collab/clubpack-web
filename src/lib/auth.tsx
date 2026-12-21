@@ -135,6 +135,19 @@ export function esLicenciaDj(perfil: Perfil | null): boolean {
   return !!perfil && (perfil.rol === "admin" || perfil.tipo_licencia === "dj");
 }
 
+/**
+ * Mismo criterio que la función SQL puede_subir_temas() (ver
+ * sql/029_excepcion_subida_dj.sql), sin la parte de suscripción activa:
+ * admin siempre; un DJ si las subidas de colaboradores están abiertas o
+ * si el admin lo marcó como excepción. Es solo para la UI: el que de
+ * verdad decide es RLS/backend al subir.
+ */
+export function puedeSubirTemas(perfil: Perfil | null, permiteSubidaColaboradores: boolean): boolean {
+  if (!perfil) return false;
+  if (perfil.rol === "admin") return true;
+  return esLicenciaDj(perfil) && (permiteSubidaColaboradores || perfil.puede_subir_excepcion === true);
+}
+
 export const MENSAJE_SOLO_LICENCIA_DJ =
   "Esto es solo para licencia DJ. Tu cuenta es licencia Simple (solo escucha).";
 

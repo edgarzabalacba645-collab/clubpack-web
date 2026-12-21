@@ -1,6 +1,6 @@
 import { useState, type FormEvent, type ReactNode } from "react";
 import { NavLink, Outlet, useNavigate } from "react-router-dom";
-import { esLicenciaDj, useAuth } from "../lib/auth";
+import { esLicenciaDj, puedeSubirTemas, useAuth } from "../lib/auth";
 import { useConfiguracionCatalogo } from "../lib/configCatalogo";
 import { useBpmKey } from "../lib/bpmKey";
 import { usePlayer } from "../lib/player";
@@ -750,8 +750,9 @@ export default function AppShell() {
   // cerrado para el resto) — ver sql/010_control_subidas.sql. Desde
   // sql/019_tipo_licencia.sql, además hace falta licencia DJ: un
   // usuario Simple no sube temas aunque el admin tenga las subidas de
-  // colaboradores habilitadas en general.
-  const puedeVerBotonSubir = perfil?.rol === "admin" || (permiteSubidaColaboradores && esLicenciaDj(perfil));
+  // colaboradores habilitadas en general. Desde sql/029_excepcion_subida_dj.sql,
+  // un DJ marcado como excepción por el admin lo ve aunque estén cerradas.
+  const puedeVerBotonSubir = puedeSubirTemas(perfil, permiteSubidaColaboradores);
   // "Herramientas DJ", "Descargas" y "Armar sesión" quedan fuera del menú para licencia
   // Simple — ver HerramientasPage.tsx y DescargasPage.tsx, que además
   // tienen su propio gate por si alguien entra por URL directa.
