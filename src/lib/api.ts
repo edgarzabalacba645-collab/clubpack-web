@@ -422,10 +422,25 @@ export async function urlImagen(path: string): Promise<string> {
   return url;
 }
 
-export function subirPortada(trackId: string, file: File) {
+// Una portada nueva se guarda en R2 con la MISMA key que la anterior
+// ("portadas/{id}.jpg"), así que la ruta no cambia y la app seguía
+// mostrando la URL firmada vieja (que apunta a la imagen ya cacheada por
+// el navegador) hasta recargar o hasta que venciera (55 min): parecía que
+// la imagen no se había subido. Al reemplazarla se tira la URL guardada
+// y se avisa a las portadas en pantalla para que pidan una nueva.
+export const EVENTO_IMAGEN_ACTUALIZADA = "playlist:imagen-actualizada";
+
+export function invalidarImagen(path: string) {
+  cacheUrlImagen.delete(path);
+  window.dispatchEvent(new CustomEvent<string>(EVENTO_IMAGEN_ACTUALIZADA, { detail: path }));
+}
+
+export async function subirPortada(trackId: string, file: File) {
   const form = new FormData();
   form.append("file", file);
-  return apiFetchJson<{ path: string }>(`/tracks/${trackId}/portada`, { method: "POST", body: form });
+  const resp = await apiFetchJson<{ path: string }>(`/tracks/${trackId}/portada`, { method: "POST", body: form });
+  invalidarImagen(resp.path);
+  return resp;
 }
 
 // Saca la portada propia de un track y lo deja con la genérica de ClubPack.

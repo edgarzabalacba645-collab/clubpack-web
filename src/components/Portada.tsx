@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { urlImagen, urlImagenCacheada } from "../lib/api";
+import { EVENTO_IMAGEN_ACTUALIZADA, urlImagen, urlImagenCacheada } from "../lib/api";
 
 const GENERICA = "/portada-generica.svg";
 
@@ -31,7 +31,23 @@ export default function Portada({
 }) {
   const [src, setSrc] = useState<string>(GENERICA);
   const [enVista, setEnVista] = useState(false);
+  // Sube cuando se reemplaza la imagen de este mismo path (misma key en
+  // R2): fuerza a pedir una URL firmada nueva en vez de quedarse con la
+  // de la imagen anterior.
+  const [version, setVersion] = useState(0);
+  const reemplazandoRef = useRef(false);
   const imgRef = useRef<HTMLImageElement>(null);
+
+  useEffect(() => {
+    if (!path) return;
+    const alActualizar = (e: Event) => {
+      if ((e as CustomEvent<string>).detail !== path) return;
+      reemplazandoRef.current = true;
+      setVersion((v) => v + 1);
+    };
+    window.addEventListener(EVENTO_IMAGEN_ACTUALIZADA, alActualizar);
+    return () => window.removeEventListener(EVENTO_IMAGEN_ACTUALIZADA, alActualizar);
+  }, [path]);
 
   useEffect(() => {
     const el = imgRef.current;
@@ -65,7 +81,11 @@ export default function Portada({
     // la portada anterior mientras llega la nueva — la nueva al toque si
     // ya estaba pedida, si no la genérica hasta que llegue.
     const yaPedida = urlImagenCacheada(path);
-    setSrc(yaPedida ?? GENERICA);
+    // Si se acaba de reemplazar la imagen, dejar la anterior a la vista
+    // mientras llega la nueva (en vez de saltar a la genérica).
+    const reemplazando = reemplazandoRef.current;
+    reemplazandoRef.current = false;
+    if (yaPedida || !reemplazando) setSrc(yaPedida ?? GENERICA);
     if (yaPedida) return;
     let activo = true;
     urlImagen(path)
@@ -78,7 +98,7 @@ export default function Portada({
     return () => {
       activo = false;
     };
-  }, [path, enVista]);
+  }, [path, enVista, version]);
 
   return <img ref={imgRef} src={src} alt={alt} className={className} loading="lazy" />;
 }

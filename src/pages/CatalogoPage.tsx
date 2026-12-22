@@ -245,6 +245,7 @@ export default function CatalogoPage() {
   const [playlistDestinoElegido, setPlaylistDestino] = useState("");
   const playlistDestino = playlistDestinoElegido;
   const [avisoAccion, setAvisoAccion] = useState<string | null>(null);
+  const [avisoPortada, setAvisoPortada] = useState<string | null>(null);
 
   const [editando, setEditando] = useState<TrackFila | null>(null);
   const [edTitulo, setEdTitulo] = useState("");
@@ -756,6 +757,7 @@ export default function CatalogoPage() {
 
   function abrirEdicion(track: TrackFila) {
     setEditando(track);
+    setAvisoPortada(null);
     setEdTitulo(track.titulo);
     setEdArtista(track.artista_original ?? "");
     setEdRemixer(track.remixer ?? "");
@@ -819,18 +821,26 @@ export default function CatalogoPage() {
     }
   }
 
+  // El aviso de la portada se muestra DENTRO del modal "Editar track":
+  // avisoAccion se ve arriba en la página, tapado por el modal, así que
+  // si algo fallaba no se enteraba nadie.
   async function cambiarPortada(file: File) {
     if (!editando) return;
+    if (file.type && !["image/jpeg", "image/png", "image/webp"].includes(file.type)) {
+      setAvisoPortada("Esa imagen no es JPG, PNG ni WEBP. Elegí otra.");
+      return;
+    }
     setSubiendoPortada(true);
-    setAvisoAccion(null);
+    setAvisoPortada(null);
     try {
       const { path } = await subirPortada(editando.id, file);
       setTracks((prev) =>
         prev.map((t) => (t.id === editando.id ? { ...t, portada_url: path } : t)),
       );
       setEditando((prev) => (prev ? { ...prev, portada_url: path } : prev));
+      setAvisoPortada("Portada actualizada.");
     } catch (e) {
-      setAvisoAccion(e instanceof ApiError ? e.message : "No se pudo subir la portada.");
+      setAvisoPortada(e instanceof ApiError ? e.message : "No se pudo subir la portada.");
     } finally {
       setSubiendoPortada(false);
     }
@@ -842,15 +852,16 @@ export default function CatalogoPage() {
   async function usarPortadaGenerica() {
     if (!editando) return;
     setQuitandoPortada(true);
-    setAvisoAccion(null);
+    setAvisoPortada(null);
     try {
       await quitarPortada(editando.id);
       setTracks((prev) =>
         prev.map((t) => (t.id === editando.id ? { ...t, portada_url: null } : t)),
       );
       setEditando((prev) => (prev ? { ...prev, portada_url: null } : prev));
+      setAvisoPortada("Ahora usa la portada genérica de PLAYLIST.");
     } catch (e) {
-      setAvisoAccion(e instanceof ApiError ? e.message : "No se pudo quitar la portada.");
+      setAvisoPortada(e instanceof ApiError ? e.message : "No se pudo quitar la portada.");
     } finally {
       setQuitandoPortada(false);
     }
@@ -1853,6 +1864,9 @@ export default function CatalogoPage() {
                   )}
                 </div>
                 <span className="text-xs text-muted">Si no subís una, queda la genérica de PLAYLIST.</span>
+                {avisoPortada && (
+                  <span className="text-xs font-semibold text-accent">{avisoPortada}</span>
+                )}
               </div>
             </div>
 
