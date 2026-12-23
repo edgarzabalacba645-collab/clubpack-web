@@ -1229,6 +1229,26 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
         }, 500);
         if ("mediaSession" in navigator) navigator.mediaSession.playbackState = "paused";
         repintarMetadata();
+        // PAUSA QUE NO PEDIMOS CON LA PÁGINA OCULTA (22/12/2026, Edgar: al
+        // terminar una llamada el tema no siguió y el play de la pantalla
+        // bloqueada no respondía). Una llamada u otra app que se queda con
+        // el audio pausa a Chrome. Si la toma "de paso", Chrome retoma solo
+        // al cortar; pero si la toma del todo (pasa con algunas llamadas,
+        // sobre todo las que hace uno), Chrome ya no retoma solo y queda el
+        // botón play de la pantalla bloqueada. Con nuestro manejador de
+        // "play" puesto, ese botón llamaba a play() desde segundo plano, que
+        // Android rechaza (ver USAR_PAUSA_BLANDA) — por eso no respondía.
+        // Igual que en pausarOcultaReanudaChrome: se saca el manejador y el
+        // play lo resuelve Chrome por su cuenta, que sí anda bloqueado.
+        // Vuelve el manejador al sonar de nuevo o al desbloquear.
+        if (
+          !fuePausaIntencional &&
+          !enPausaBlanda &&
+          document.visibilityState === "hidden" &&
+          "mediaSession" in navigator
+        ) {
+          reanudaChromeRef.current = true;
+        }
         // Intento adicional (ver comentario grande en "reasignarControlesMediaSession"):
         // volver a registrar los botones, no solo repintar metadata — para
         // el bug del ícono de la notificación que se queda pegado en
