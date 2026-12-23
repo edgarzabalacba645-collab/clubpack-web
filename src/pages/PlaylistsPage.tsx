@@ -397,7 +397,7 @@ export default function PlaylistsPage() {
     setReproduciendoId(playlist.id);
     try {
       const primero = tracks[0];
-      const { url, duracion_seg, peaks } = await obtenerUrlReproduccion(primero.id);
+      const { url, duracion_seg, peaks } = await obtenerUrlReproduccion(primero.id, { reusarReciente: true });
       if (!player.modoContinuo) player.toggleModoContinuo();
       player.reproducir(
         {

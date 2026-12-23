@@ -415,8 +415,24 @@ export function liberarUrlReproduccion(url: string | null | undefined): void {
  * Quien recibe un blob: URL de acá es responsable de devolverlo con
  * liberarUrlReproduccion cuando ya no lo use (el reproductor lo hace solo).
  */
+/**
+ * URLs firmadas pedidas hace poco (por un toque o por la precarga del
+ * tema siguiente), para que elegir a mano un tema que ya se pidió arranque
+ * sin esperar al servidor (23/12/2026, Edgar: "tarda unos 2 segundos para
+ * arrancar el tema"). Solo se reusan si tienen menos de 10 minutos: la URL
+ * vale 30, así que le quedan 20 o más para sonar entera. La precarga y el
+ * avance solo (resolverUrl del reproductor) siempre piden una nueva, porque
+ * el reproductor la guarda hasta 25 minutos (ver VIGENCIA_PRECARGA_MS).
+ */
+const REUSO_URL_MS = 10 * 60 * 1000;
+const urlsRecientes = new Map<
+  string,
+  { url: string; duracion_seg: number | null; peaks: number[] | null; pedidaEn: number }
+>();
+
 export async function obtenerUrlReproduccion(
   id: string,
+  opciones?: { reusarReciente?: boolean },
 ): Promise<{ url: string; duracion_seg: number | null; peaks: number[] | null }> {
   const db = await abrirDB();
   const reg = await leerRegistro(db, id);
@@ -428,8 +444,21 @@ export async function obtenerUrlReproduccion(
     blobUrlsVivas.add(blobUrl);
     return { url: blobUrl, duracion_seg: reg.meta.duracion_seg, peaks: reg.peaks };
   }
+  if (opciones?.reusarReciente) {
+    const reciente = urlsRecientes.get(id);
+    if (reciente && Date.now() - reciente.pedidaEn < REUSO_URL_MS) {
+      return { url: reciente.url, duracion_seg: reciente.duracion_seg, peaks: reciente.peaks };
+    }
+  }
   const r = await obtenerUrlDescarga(id, false);
-  return { url: r.url, duracion_seg: r.duracion_seg, peaks: r.peaks };
+  const resultado = { url: r.url, duracion_seg: r.duracion_seg, peaks: r.peaks };
+  urlsRecientes.set(id, { ...resultado, pedidaEn: Date.now() });
+  // Que no crezca sin límite en una sesión larga.
+  if (urlsRecientes.size > 50) {
+    const masVieja = urlsRecientes.keys().next().value;
+    if (masVieja !== undefined) urlsRecientes.delete(masVieja);
+  }
+  return resultado;
 }
 
 /** Cuando el admin le cambia el nombre a un género, los temas guardados

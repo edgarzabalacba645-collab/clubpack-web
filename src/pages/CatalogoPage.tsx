@@ -550,7 +550,7 @@ export default function CatalogoPage() {
     setAvisoAccion(null);
     setCargandoPreviewId(track.id);
     try {
-      const { url, duracion_seg, peaks } = await obtenerUrlReproduccion(track.id);
+      const { url, duracion_seg, peaks } = await obtenerUrlReproduccion(track.id, { reusarReciente: true });
       player.reproducir(
         {
           id: track.id,

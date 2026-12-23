@@ -92,7 +92,7 @@ export function useEscucha() {
         // offline (ver lib/offline.ts) y si es así descifra en memoria en
         // vez de pedirle una URL al backend — mismo resultado para quien
         // llama, sin gastar datos cuando ya está guardado.
-        const { url, duracion_seg, peaks } = await obtenerUrlReproduccion(track.id);
+        const { url, duracion_seg, peaks } = await obtenerUrlReproduccion(track.id, { reusarReciente: true });
         player.reproducir(
           { ...track, duracion_seg: duracion_seg ?? track.duracion_seg, url, peaks },
           {
