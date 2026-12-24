@@ -223,6 +223,21 @@ interface DescargaMultipleResponse {
   expira_seg: number;
 }
 
+/** URLs para escuchar de varios temas en un pedido (máx 60), sin peaks:
+ * la web las pide de antemano para lo que hay en pantalla (ver
+ * precargarUrlsEscucha en lib/offline.ts). Los que no se pueden escuchar no
+ * vienen. */
+export function obtenerUrlsEscucha(trackIds: string[]) {
+  return apiFetchJson<{ urls: Record<string, { url: string; duracion_seg: number | null }>; expira_seg: number }>(
+    "/tracks/urls-escucha",
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ track_ids: trackIds }),
+    },
+  );
+}
+
 // El nombre quedó de cuando esto armaba un .zip de verdad — ver el
 // comentario de descargar_zip en el backend. Ahora devuelve una URL
 // firmada por track (cero bytes de audio pasan por nuestro servidor);

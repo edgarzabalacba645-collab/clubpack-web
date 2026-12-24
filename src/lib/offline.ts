@@ -1,4 +1,5 @@
-import { obtenerUrlDescarga } from "./api";
+import { obtenerUrlDescarga, obtenerUrlsEscucha } from "./api";
+import { supabase } from "./supabase";
 
 /**
  * Escuchar sin conexión, sin gastar datos — para TODOS los usuarios
@@ -425,10 +426,83 @@ export function liberarUrlReproduccion(url: string | null | undefined): void {
  * el reproductor la guarda hasta 25 minutos (ver VIGENCIA_PRECARGA_MS).
  */
 const REUSO_URL_MS = 10 * 60 * 1000;
-const urlsRecientes = new Map<
-  string,
-  { url: string; duracion_seg: number | null; peaks: number[] | null; pedidaEn: number }
->();
+/** peaks undefined = la URL vino de la precarga de pantalla (sin onda):
+ * al tocar el tema se trae la onda directo de la base, que está cerca. */
+interface UrlReciente {
+  url: string;
+  duracion_seg: number | null;
+  peaks: number[] | null | undefined;
+  pedidaEn: number;
+}
+const urlsRecientes = new Map<string, UrlReciente>();
+
+function guardarReciente(id: string, entrada: UrlReciente) {
+  urlsRecientes.delete(id); // reinsertar al final: el más viejo queda primero
+  urlsRecientes.set(id, entrada);
+  // Que no crezca sin límite en una sesión larga (una página son 40).
+  while (urlsRecientes.size > 150) {
+    const masVieja = urlsRecientes.keys().next().value;
+    if (masVieja === undefined) break;
+    urlsRecientes.delete(masVieja);
+  }
+}
+
+/**
+ * Precarga de pantalla (24/12/2026, Edgar: después de unificar las consultas
+ * del servidor "casi no se nota la mejoría"). En los logs, el pedido de la
+ * URL al servidor (Render, en EE.UU., con CPU mínima) seguía llevando ~0,7-1,1 s
+ * por toque. Ahora las páginas avisan qué temas hay en pantalla y se piden
+ * todas sus URLs juntas en UN pedido; al tocar uno ya está, y solo falta su
+ * onda, que se trae de la base (São Paulo) en ~0,1 s. Las URLs valen 30
+ * minutos y se reusan 10 (REUSO_URL_MS); pasado eso se vuelven a pedir.
+ */
+const pendientesPrecarga = new Set<string>();
+const enCaminoPrecarga = new Set<string>();
+let timerPrecarga: ReturnType<typeof setTimeout> | null = null;
+
+export function precargarUrlsEscucha(ids: string[]): void {
+  if (typeof document !== "undefined" && document.visibilityState !== "visible") return;
+  const ahora = Date.now();
+  for (const id of ids) {
+    const e = urlsRecientes.get(id);
+    // Un minuto de margen: que no venza justo entre la precarga y el toque.
+    if (e && ahora - e.pedidaEn < REUSO_URL_MS - 60_000) continue;
+    if (enCaminoPrecarga.has(id)) continue;
+    pendientesPrecarga.add(id);
+  }
+  if (pendientesPrecarga.size === 0) return;
+  // Espera un momento: al filtrar o pasar de página la lista cambia varias
+  // veces seguidas y alcanza con pedir la última.
+  if (timerPrecarga) clearTimeout(timerPrecarga);
+  timerPrecarga = setTimeout(() => {
+    timerPrecarga = null;
+    void enviarPrecarga();
+  }, 400);
+}
+
+async function enviarPrecarga() {
+  const lote = Array.from(pendientesPrecarga).slice(-60);
+  pendientesPrecarga.clear();
+  if (lote.length === 0) return;
+  lote.forEach((id) => enCaminoPrecarga.add(id));
+  try {
+    const r = await obtenerUrlsEscucha(lote);
+    const ahora = Date.now();
+    for (const [id, u] of Object.entries(r.urls)) {
+      const previa = urlsRecientes.get(id);
+      guardarReciente(id, {
+        url: u.url,
+        duracion_seg: u.duracion_seg ?? previa?.duracion_seg ?? null,
+        peaks: previa?.peaks,
+        pedidaEn: ahora,
+      });
+    }
+  } catch {
+    // Sin precarga no pasa nada: al tocar se pide como siempre.
+  } finally {
+    lote.forEach((id) => enCaminoPrecarga.delete(id));
+  }
+}
 
 export async function obtenerUrlReproduccion(
   id: string,
@@ -447,17 +521,29 @@ export async function obtenerUrlReproduccion(
   if (opciones?.reusarReciente) {
     const reciente = urlsRecientes.get(id);
     if (reciente && Date.now() - reciente.pedidaEn < REUSO_URL_MS) {
-      return { url: reciente.url, duracion_seg: reciente.duracion_seg, peaks: reciente.peaks };
+      if (reciente.peaks !== undefined) {
+        return { url: reciente.url, duracion_seg: reciente.duracion_seg, peaks: reciente.peaks };
+      }
+      // Vino de la precarga de pantalla, sin onda: se trae directo de la
+      // base. Si falla, sigue el camino de siempre (abajo).
+      const { data, error } = await supabase
+        .from("tracks")
+        .select("peaks, duracion_seg")
+        .eq("id", id)
+        .maybeSingle();
+      if (!error && data) {
+        const fila = data as { peaks: number[] | null; duracion_seg: number | null };
+        const peaks = fila.peaks ?? null;
+        const duracion_seg = fila.duracion_seg ?? reciente.duracion_seg;
+        reciente.peaks = peaks;
+        reciente.duracion_seg = duracion_seg;
+        return { url: reciente.url, duracion_seg, peaks };
+      }
     }
   }
   const r = await obtenerUrlDescarga(id, false);
   const resultado = { url: r.url, duracion_seg: r.duracion_seg, peaks: r.peaks };
-  urlsRecientes.set(id, { ...resultado, pedidaEn: Date.now() });
-  // Que no crezca sin límite en una sesión larga.
-  if (urlsRecientes.size > 50) {
-    const masVieja = urlsRecientes.keys().next().value;
-    if (masVieja !== undefined) urlsRecientes.delete(masVieja);
-  }
+  guardarReciente(id, { ...resultado, pedidaEn: Date.now() });
   return resultado;
 }
 

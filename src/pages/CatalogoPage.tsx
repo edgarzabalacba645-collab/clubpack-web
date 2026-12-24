@@ -26,6 +26,7 @@ import { useAuth, tieneAccesoActivo, esLicenciaDj, MENSAJE_SIN_ACCESO_ACTIVO } f
 import { useConfiguracionCatalogo } from "../lib/configCatalogo";
 import { usePlayer } from "../lib/player";
 import { useFavoritos } from "../lib/favoritos";
+import { usePrecargaUrls } from "../lib/precargaUrls";
 import { AVISO_OFFLINE_POR_LISTA, guardarOffline, listarEstadoOffline, obtenerUrlReproduccion, onCambioOffline, quitarOffline } from "../lib/offline";
 import { mostrarAviso } from "../lib/avisos";
 import Portada from "../components/Portada";
@@ -955,6 +956,8 @@ export default function CatalogoPage() {
     (paginaSegura - 1) * PAGINA_TAMANO,
     paginaSegura * PAGINA_TAMANO,
   );
+  // URLs de escucha de antemano para la página en pantalla (ver lib/precargaUrls.ts).
+  usePrecargaUrls(tracksPagina.filter((t) => puedeEscucharTrack(t)).map((t) => t.id));
 
   // Mismos controles arriba y abajo de la lista — en un catálogo largo
   // (5+ páginas) volver a bajar hasta el pie solo para pasar de página

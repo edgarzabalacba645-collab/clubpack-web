@@ -3,6 +3,7 @@ import { formatearBpm, formatearDuracion } from "../lib/format";
 import type { TrackResumen } from "../lib/tracks";
 import { usePlayer } from "../lib/player";
 import { AVISO_OFFLINE_POR_LISTA } from "../lib/offline";
+import { usePrecargaUrls } from "../lib/precargaUrls";
 import MenuContextualTrack, { subtituloTrack } from "./MenuContextualTrack";
 import PortadaReproducir, { MarcasFila } from "./PortadaReproducir";
 
@@ -78,6 +79,8 @@ export default function ListaTracks({
   conTarjeta?: boolean;
 }) {
   const player = usePlayer();
+  // URLs de escucha de antemano para los temas de la lista (ver lib/precargaUrls.ts).
+  usePrecargaUrls(tracks.filter((t) => acciones.puedeEscuchar(t.id) && !acciones.esOffline(t.id)).map((t) => t.id));
   return (
     <div className="flex flex-col gap-2.5">
       {titulo && <h2 className="font-display font-bold text-base m-0 text-muted">{titulo}</h2>}
