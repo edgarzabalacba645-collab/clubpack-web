@@ -1704,7 +1704,7 @@ export default function CatalogoPage() {
       {seleccion.size > 0 && (
         <div
           className={`sticky self-center max-w-full bg-ink text-cream rounded-3xl px-4 py-3 flex flex-wrap items-center justify-center gap-x-3 gap-y-2 shadow-lg ${
-            player.trackActual ? "bottom-24" : "bottom-4"
+            player.trackActual ? "bottom-32" : "bottom-4"
           }`}
         >
           <span className="text-sm font-semibold whitespace-nowrap">

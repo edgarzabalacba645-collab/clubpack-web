@@ -1,4 +1,4 @@
-import { useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, type FormEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { NavLink, Outlet, useNavigate } from "react-router-dom";
 import { esLicenciaDj, puedeSubirTemas, useAuth } from "../lib/auth";
 import { useConfiguracionCatalogo } from "../lib/configCatalogo";
@@ -360,6 +360,87 @@ function AvisoSeguirDondeEstabas() {
   );
 }
 
+/**
+ * Línea de progreso de la barra de abajo: "01:24 ——●—— 03:52". Misma
+ * fuente que la vista expandida (suscribirseProgreso/buscarPosicion en
+ * player.tsx), así que no toca nada del manejo del audio.
+ */
+function ProgresoMini() {
+  const { trackActual, duracionRealSeg, suscribirseProgreso, obtenerProgresoActual, buscarPosicion } = usePlayer();
+  const [progresoSeg, setProgresoSeg] = useState(obtenerProgresoActual);
+  useEffect(() => suscribirseProgreso(setProgresoSeg), [suscribirseProgreso]);
+  // Tema nuevo: arranca de 0 en vez de mostrar un instante el final del anterior.
+  const [idPrevio, setIdPrevio] = useState(trackActual?.id ?? null);
+  if ((trackActual?.id ?? null) !== idPrevio) {
+    setIdPrevio(trackActual?.id ?? null);
+    setProgresoSeg(0);
+  }
+  const [arrastreSeg, setArrastreSeg] = useState<number | null>(null);
+  const barraRef = useRef<HTMLDivElement | null>(null);
+
+  if (!trackActual) return null;
+  const duracionSeg = duracionRealSeg ?? trackActual.duracion_seg ?? 0;
+  const posicion = arrastreSeg ?? progresoSeg;
+  const proporcion = duracionSeg > 0 ? Math.min(1, Math.max(0, posicion / duracionSeg)) : 0;
+
+  function segDesde(clientX: number): number {
+    const el = barraRef.current;
+    if (!el || duracionSeg <= 0) return 0;
+    const r = el.getBoundingClientRect();
+    return Math.min(1, Math.max(0, (clientX - r.left) / r.width)) * duracionSeg;
+  }
+  function alPresionar(e: ReactPointerEvent<HTMLDivElement>) {
+    if (duracionSeg <= 0) return;
+    e.currentTarget.setPointerCapture(e.pointerId);
+    setArrastreSeg(segDesde(e.clientX));
+  }
+  function alMover(e: ReactPointerEvent<HTMLDivElement>) {
+    if (arrastreSeg == null) return;
+    setArrastreSeg(segDesde(e.clientX));
+  }
+  function alSoltar(e: ReactPointerEvent<HTMLDivElement>) {
+    if (arrastreSeg == null) return;
+    buscarPosicion(segDesde(e.clientX));
+    setArrastreSeg(null);
+  }
+
+  return (
+    <div className="flex items-center gap-2.5 px-0.5 text-[11px] text-muted tabular-nums">
+      <span className="shrink-0 w-9 text-left">{formatearDuracion(Math.round(posicion))}</span>
+      {/* Zona tocable más alta que la línea, para que en el celu sea fácil
+          de agarrar sin que la línea se vea gruesa. */}
+      <div
+        ref={barraRef}
+        onPointerDown={alPresionar}
+        onPointerMove={alMover}
+        onPointerUp={alSoltar}
+        onPointerCancel={() => setArrastreSeg(null)}
+        role="slider"
+        aria-label="Posición del tema"
+        aria-valuemin={0}
+        aria-valuemax={Math.round(duracionSeg)}
+        aria-valuenow={Math.round(posicion)}
+        aria-valuetext={formatearDuracion(Math.round(posicion))}
+        className="relative flex-1 min-w-0 h-4 flex items-center cursor-pointer touch-none"
+      >
+        <div className="relative w-full h-1 rounded-full bg-cream-soft overflow-hidden">
+          <div
+            className="absolute inset-y-0 left-0 rounded-full bg-accent"
+            style={{ width: `${proporcion * 100}%` }}
+          />
+        </div>
+        <div
+          className={`absolute top-1/2 rounded-full bg-accent shadow pointer-events-none transition-[width,height] ${
+            arrastreSeg != null ? "w-3.5 h-3.5" : "w-2.5 h-2.5"
+          }`}
+          style={{ left: `${proporcion * 100}%`, transform: "translate(-50%, -50%)" }}
+        />
+      </div>
+      <span className="shrink-0 w-9 text-right">{duracionSeg > 0 ? formatearDuracion(Math.round(duracionSeg)) : "--:--"}</span>
+    </div>
+  );
+}
+
 function BarraReproductor() {
   const {
     trackActual,
@@ -502,13 +583,7 @@ function BarraReproductor() {
           <IconSiguienteMini />
         </button>
 
-        <div ref={contenedorRef} className="flex-1 min-w-0 cursor-pointer" />
-
-        {trackActual.duracion_seg != null && (
-          <span className="hidden sm:inline shrink-0 text-xs text-muted tabular-nums">
-            {formatearDuracion(trackActual.duracion_seg)}
-          </span>
-        )}
+        <div className="flex-1 min-w-0" />
 
         {/* Licencia Simple no descarga (sql/019_tipo_licencia.sql). */}
         {esLicenciaDj(perfil) && (
@@ -564,6 +639,22 @@ function BarraReproductor() {
           <IconClose />
         </button>
       </div>
+
+      {/* Tiempo y línea de progreso (pedido de Edgar, 24/12/2026): en vez
+          de la onda, una línea fina y constante con el tiempo que va y la
+          duración total, como en la imagen que mandó. Se puede tocar o
+          arrastrar para saltar a otra parte del tema. */}
+      <ProgresoMini />
+
+      {/* La onda de wavesurfer sigue existiendo acá, solo que oculta: este
+          <div> es el dueño de la instancia real del reproductor (ver
+          contenedorRef en player.tsx) y sacarlo cortaría el audio. Queda
+          con alto 0 y recortado, así no ocupa lugar ni se ve. */}
+      <div
+        ref={contenedorRef}
+        aria-hidden="true"
+        className="absolute left-0 right-0 bottom-0 h-0 overflow-hidden invisible pointer-events-none"
+      />
 
       {/* Panel "A continuación" — se abre/cierra con el botón de arriba,
           siempre arriba de la barra fija (bottom-full) para no tapar los
@@ -878,7 +969,7 @@ export default function AppShell() {
             ahí el sidebar de abajo hace ese trabajo de otra forma. */}
         <aside
           className={`fixed lg:hidden top-16 left-0 z-20 w-64 h-[calc(100dvh-4rem)] bg-card border-r border-border-soft flex flex-col gap-1 p-4 overflow-y-auto transition-transform duration-200 ${
-            trackActual ? "pb-20" : ""
+            trackActual ? "pb-28" : ""
           } ${sidebarAbierto ? "translate-x-0" : "-translate-x-full"}`}
         >
           <form onSubmit={buscar} className="md:hidden mb-2">
@@ -949,7 +1040,7 @@ export default function AppShell() {
           }`}
         >
           <div
-            className={`w-64 h-full flex flex-col gap-1 p-4 overflow-y-auto ${trackActual ? "pb-20" : ""}`}
+            className={`w-64 h-full flex flex-col gap-1 p-4 overflow-y-auto ${trackActual ? "pb-28" : ""}`}
           >
             {navItems.map((item) => (
               <NavLink key={item.to} to={item.to} className={sidebarLinkClass}>
@@ -981,7 +1072,7 @@ export default function AppShell() {
           // Separando pt-*/pb-* evitamos que compitan por la misma
           // propiedad y el padding extra sí se aplica.
           className={`flex-1 min-w-0 px-4 sm:px-6 lg:px-8 pt-6 sm:pt-8 ${
-            trackActual ? "pb-24" : "pb-6 sm:pb-8"
+            trackActual ? "pb-32" : "pb-6 sm:pb-8"
           }`}
         >
           {/* Las páginas hijas (ver CatalogoPage) pueden leer si el sidebar

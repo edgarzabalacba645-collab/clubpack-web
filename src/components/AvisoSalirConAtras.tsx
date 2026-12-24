@@ -207,7 +207,7 @@ export default function AvisoSalirConAtras() {
     return (
       <div
         role="status"
-        className="fixed left-1/2 -translate-x-1/2 bottom-24 z-50 bg-ink-fixed text-white text-sm font-semibold px-5 py-3 rounded-full shadow-lg pointer-events-none text-center max-w-[90vw]"
+        className="fixed left-1/2 -translate-x-1/2 bottom-32 z-50 bg-ink-fixed text-white text-sm font-semibold px-5 py-3 rounded-full shadow-lg pointer-events-none text-center max-w-[90vw]"
       >
         Listo, tocá atrás una vez más para salir
       </div>
