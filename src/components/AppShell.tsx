@@ -328,8 +328,10 @@ function AvisoSeguirDondeEstabas() {
     if (err) setError(err);
   }
 
+  // Línea de color arriba y esquinas redondeadas (pedido de Edgar,
+  // 24/12/2026): para que la barra se note separada de la lista de temas.
   return (
-    <div className="fixed bottom-0 left-0 right-0 z-30 bg-card border-t border-border-soft px-4 sm:px-6 py-2 flex flex-col gap-1">
+    <div className="fixed bottom-0 left-0 right-0 z-30 bg-card border-t-2 border-x border-accent/60 rounded-t-2xl shadow-[0_-6px_18px_-8px_var(--color-accent)] px-4 sm:px-6 pt-2.5 pb-2 flex flex-col gap-1">
       <div className="flex items-center gap-2.5 min-w-0">
         <Portada path={track.portada_url} alt={track.titulo} className="shrink-0 w-9 h-9 rounded-lg object-cover" />
         <div className="min-w-0 flex-1">
@@ -502,8 +504,10 @@ function BarraReproductor() {
     .filter(Boolean)
     .join(" · ");
 
+  // Línea de color arriba y esquinas redondeadas (pedido de Edgar,
+  // 24/12/2026): para que la barra se note separada de la lista de temas.
   return (
-    <div className="fixed bottom-0 left-0 right-0 z-30 bg-card border-t border-border-soft px-4 sm:px-6 py-2 flex flex-col gap-1">
+    <div className="fixed bottom-0 left-0 right-0 z-30 bg-card border-t-2 border-x border-accent/60 rounded-t-2xl shadow-[0_-6px_18px_-8px_var(--color-accent)] px-4 sm:px-6 pt-2.5 pb-2 flex flex-col gap-1">
       {/* Qué está sonando: a pedido de Edgar, una línea siempre visible
           (antes título/artista/versión solo aparecían en pantallas
           anchas — "hidden sm:block" — así que en el celular la barra
