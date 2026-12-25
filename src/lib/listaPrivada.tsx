@@ -1,7 +1,8 @@
 /**
- * Listas privadas (pedido de Edgar, 25/12/2026; sql/035_listas_privadas.sql
- * en clubpack-api). Una lista con es_publica = false la ve solo quien la
- * creó (y el Admin). Lo hace cumplir la base (RLS): esto de acá es solo
+ * Listas privadas (pedido de Edgar, 25/12/2026; sql/035 y 036 en
+ * clubpack-api). Una lista con es_publica = false no aparece para los
+ * demás; la ven quien la creó, el Admin y quien la abrió con el enlace
+ * de Compartir (como en Spotify). Lo hace cumplir la base (RLS): esto de acá es solo
  * la pantalla.
  *
  * Con qué valor arranca la casilla al crear una lista nueva. Cambiar
@@ -53,7 +54,7 @@ export function CasillaPrivada({
           <IconoCandado className="w-3.5 h-3.5" /> Lista privada
         </span>
         <span className="text-xs text-muted">
-          {privada ? "Solo la ves vos." : "La ven todos los usuarios de PLAYLIST."}
+          {privada ? "Solo vos y quien tenga el enlace." : "La ven todos los usuarios de PLAYLIST."}
         </span>
       </span>
     </label>

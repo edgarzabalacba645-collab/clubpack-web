@@ -80,6 +80,8 @@ interface PlaylistFila {
   fecha_creacion: string;
   /** false = privada (solo la ve quien la creó y el Admin). */
   es_publica: boolean;
+  /** Va en el enlace de Compartir: con él se abre aunque sea privada. */
+  codigo_compartir: string | null;
   perfiles: { nombre_dj: string | null } | null;
 }
 
@@ -89,6 +91,7 @@ export default function PlaylistsPage() {
   // Enlace compartido: /playlists?lista=<id> abre esa lista desplegada.
   const [searchParams] = useSearchParams();
   const listaCompartidaId = searchParams.get("lista");
+  const codigoCompartido = searchParams.get("c");
   const listaCompartidaAbiertaRef = useRef<string | null>(null);
 
   const [playlists, setPlaylists] = useState<PlaylistFila[]>([]);
@@ -204,7 +207,23 @@ export default function PlaylistsPage() {
   }, [tracksPorPlaylist]);
 
   useEffect(() => {
-    cargarPlaylists();
+    void (async () => {
+      // Enlace de Compartir con el código de la lista: la base anota que
+      // esta cuenta la abrió (abrir_lista_compartida, sql/036) y desde
+      // ahí la ve, aunque sea privada. Si el código no corresponde, no
+      // pasa nada y la lista no aparece.
+      if (listaCompartidaId && codigoCompartido && session?.user.id) {
+        try {
+          await supabase.rpc("abrir_lista_compartida", {
+            p_playlist_id: listaCompartidaId,
+            p_codigo: codigoCompartido,
+          });
+        } catch {
+          // sigue igual: si no se pudo, se ve como enlace no disponible
+        }
+      }
+      await cargarPlaylists();
+    })();
     (async () => {
       try {
         const { data, error } = await supabase
@@ -321,13 +340,7 @@ export default function PlaylistsPage() {
   // etc.). Donde no hay menú para compartir (algunas compus), copia el
   // enlace para pegarlo.
   async function compartirPlaylist(playlist: PlaylistFila) {
-    if (playlist.es_publica === false) {
-      setAviso(
-        `"${playlist.nombre}" es privada: si mandás el enlace, nadie más la va a poder abrir. Tocá el candado para hacerla pública y compartila.`,
-      );
-      return;
-    }
-    const url = enlaceLista(playlist.id);
+    const url = enlaceLista(playlist.id, playlist.codigo_compartir);
     const r = await compartirEnlace(playlist.nombre, `Escuchá la lista "${playlist.nombre}" en PLAYLIST`, url);
     if (r === "copiado") setAviso("Copié el enlace de la lista. Pegalo en WhatsApp o donde quieras compartirlo.");
     else if (r === "sinCopiar") setAviso(`Copiá este enlace para compartir la lista: ${url}`);
@@ -339,7 +352,7 @@ export default function PlaylistsPage() {
     try {
       const { data: playlistsData, error: errPlaylists } = await supabase
         .from("playlists")
-        .select("id, nombre, descripcion, creado_por, fecha_creacion, es_publica, perfiles(nombre_dj)")
+        .select("id, nombre, descripcion, creado_por, fecha_creacion, es_publica, codigo_compartir, perfiles(nombre_dj)")
         .order("fecha_creacion", { ascending: false });
       if (errPlaylists) throw errPlaylists;
 
@@ -530,12 +543,31 @@ export default function PlaylistsPage() {
       setAviso(
         esPublica
           ? `"${playlist.nombre}" ahora es pública: la ven todos.`
-          : `"${playlist.nombre}" ahora es privada: solo la ves vos.`,
+          : `"${playlist.nombre}" ahora es privada: no aparece en Listas para los demás, pero la abre quien tenga el enlace de Compartir.`,
       );
     } catch (e) {
       setAviso(mensajeErrorAmigable(e));
     } finally {
       setCambiandoPrivacidadId(null);
+    }
+  }
+
+  /** Quien abrió una lista privada ajena con el enlace la saca de sus
+   * Listas (borra solo su propio acceso; la lista sigue intacta). */
+  async function quitarCompartida(playlist: PlaylistFila) {
+    setAviso(null);
+    try {
+      const { error } = await supabase
+        .from("playlists_compartidas")
+        .delete()
+        .eq("playlist_id", playlist.id)
+        .eq("usuario_id", session?.user.id ?? "");
+      if (error) throw error;
+      setPlaylists((prev) => prev.filter((p) => p.id !== playlist.id));
+      void quitarOfflinePlaylist(playlist.id);
+      setAviso(`Quitaste "${playlist.nombre}" de tus listas. Con el enlace la podés volver a abrir.`);
+    } catch (e) {
+      setAviso(mensajeErrorAmigable(e));
     }
   }
 
@@ -680,6 +712,8 @@ export default function PlaylistsPage() {
         {playlists.map((p) => {
           const tracks = tracksPorPlaylist[p.id] ?? [];
           const esDueno = p.creado_por === session?.user.id || perfil?.rol === "admin";
+          // Privada de otra cuenta que esta abrió con el enlace de Compartir.
+          const compartidaConmigo = !esDueno && p.es_publica === false;
           const abierta = expandidaId === p.id;
           return (
             <div
@@ -715,7 +749,7 @@ export default function PlaylistsPage() {
                     <p className="text-xs text-muted mt-0.5 m-0 truncate">
                       {p.es_publica === false && (
                         <span className="inline-flex items-center gap-0.5 font-semibold text-ink align-[-2px]">
-                          <IconoCandado className="w-3 h-3" /> Privada ·{" "}
+                          <IconoCandado className="w-3 h-3" /> {compartidaConmigo ? "Privada, compartida con vos" : "Privada"} ·{" "}
                         </span>
                       )}
                       {p.perfiles?.nombre_dj ?? "—"} · {formatearFecha(p.fecha_creacion)} ·{" "}
@@ -782,6 +816,18 @@ export default function PlaylistsPage() {
                       className="shrink-0 p-2 flex items-center justify-center rounded-lg border border-border hover:border-ink transition-colors appearance-none bg-transparent cursor-pointer disabled:opacity-50"
                     >
                       {descargandoId === p.id ? <span className="text-xs px-0.5">…</span> : <IconoBajar />}
+                    </button>
+                  )}
+
+                  {compartidaConmigo && (
+                    <button
+                      type="button"
+                      onClick={() => void quitarCompartida(p)}
+                      aria-label={`Quitar ${p.nombre} de mis listas`}
+                      title="Quitar de mis listas"
+                      className="shrink-0 p-2 flex items-center justify-center rounded-lg border border-border hover:border-accent hover:text-accent transition-colors appearance-none bg-transparent cursor-pointer"
+                    >
+                      <IconoTacho />
                     </button>
                   )}
 

@@ -26,8 +26,12 @@ export async function compartirEnlace(titulo: string, texto: string, url: string
   }
 }
 
-export function enlaceLista(id: string): string {
-  return `${window.location.origin}/playlists?lista=${id}`;
+/** `codigo`: el código propio de la lista (playlists.codigo_compartir,
+ * sql/036). Con él, quien recibe el enlace puede abrir la lista aunque
+ * sea privada, como en Spotify. */
+export function enlaceLista(id: string, codigo?: string | null): string {
+  const base = `${window.location.origin}/playlists?lista=${id}`;
+  return codigo ? `${base}&c=${codigo}` : base;
 }
 
 export function enlaceTema(id: string): string {
