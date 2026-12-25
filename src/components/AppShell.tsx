@@ -4,7 +4,7 @@ import { esLicenciaDj, puedeSubirTemas, useAuth } from "../lib/auth";
 import { useConfiguracionCatalogo } from "../lib/configCatalogo";
 import { useBpmKey } from "../lib/bpmKey";
 import { usePlayer } from "../lib/player";
-import { formatearDuracion } from "../lib/format";
+import { formatearBpm, formatearDuracion } from "../lib/format";
 import { abrirDescargaDirecta, ApiError, obtenerUrlDescarga } from "../lib/api";
 import { useGuardarPlaylist, ModalGuardarPlaylist } from "../lib/guardarPlaylist";
 import BotonTema from "./BotonTema";
@@ -538,7 +538,7 @@ function BarraReproductor() {
             {bpmKey.bpm != null && (
               <span>
                 <span className="text-muted text-[10px] tracking-wide">BPM </span>
-                <span className="font-semibold">{Math.round(bpmKey.bpm)}</span>
+                <span className="font-semibold">{formatearBpm(bpmKey.bpm)}</span>
               </span>
             )}
             {bpmKey.key && (
