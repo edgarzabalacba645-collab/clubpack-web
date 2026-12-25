@@ -13,6 +13,7 @@ import MenuContextualTrack from "./MenuContextualTrack";
 import Portada from "./Portada";
 import ReproductorExpandido from "./ReproductorExpandido";
 import { AvisosEmergentes } from "../lib/avisos";
+import AvisoAppAndroid from "./AvisoAppAndroid";
 
 /** Lo que AppShell le pasa a sus páginas hijas via useOutletContext. */
 export interface AppShellContext {
@@ -1090,6 +1091,7 @@ export default function AppShell() {
 
       <BarraReproductor />
       <AvisosEmergentes />
+      <AvisoAppAndroid />
     </div>
   );
 }
