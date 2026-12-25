@@ -2,6 +2,7 @@ import { useEffect } from "react";
 import { BrowserRouter, Routes, Route } from "react-router-dom";
 import { API_BASE_URL } from "./lib/supabase";
 import LoginPage from "./pages/LoginPage";
+import NuevaClavePage from "./pages/NuevaClavePage";
 import CatalogoPage from "./pages/CatalogoPage";
 import SubirTrackPage from "./pages/SubirTrackPage";
 import PlaylistsPage from "./pages/PlaylistsPage";
@@ -99,6 +100,7 @@ export default function App() {
       <AvisoSalirConAtras />
       <Routes>
         <Route path="/" element={<LoginPage />} />
+        <Route path="/nueva-clave" element={<NuevaClavePage />} />
 
         <Route element={<RutaProtegida />}>
           <Route element={<AppShellConProveedores />}>

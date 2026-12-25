@@ -130,7 +130,7 @@ const ESTADOS_SUSCRIPCION: EstadoSuscripcion[] = ["activo", "vencido", "cancelad
 const TIPOS_LICENCIA: TipoLicencia[] = ["simple", "dj"];
 
 function UsuariosTab() {
-  const { session } = useAuth();
+  const { session, pedirEnlaceClave } = useAuth();
   const [usuarios, setUsuarios] = useState<Perfil[]>([]);
   const [ediciones, setEdiciones] = useState<
     Record<
@@ -225,6 +225,17 @@ function UsuariosTab() {
   // auth.users directo; la cascada ya definida en el schema hace el
   // resto sola. Sus temas subidos y su historial de pagos NO se borran,
   // quedan sin usuario asociado. Ver sql/017_borrar_usuario_completo.sql.
+  // Mail de "Olvidé mi contraseña" al usuario, para que elija una clave
+  // nueva él mismo. El admin no ve ni pone contraseñas (se guardan
+  // cifradas; no hay forma de leerlas).
+  const [enlaceClave, setEnlaceClave] = useState<{ id: string; estado: "enviando" | "enviado" | "error"; texto?: string } | null>(null);
+  async function mandarEnlaceClave(u: Perfil) {
+    if (!u.email) return;
+    setEnlaceClave({ id: u.id, estado: "enviando" });
+    const { error } = await pedirEnlaceClave(u.email);
+    setEnlaceClave(error ? { id: u.id, estado: "error", texto: error } : { id: u.id, estado: "enviado" });
+  }
+
   async function borrar(u: Perfil) {
     setOcupadoId(u.id);
     setError(null);
@@ -374,6 +385,24 @@ function UsuariosTab() {
                 className="text-sm font-semibold bg-accent text-white px-4 py-1.5 rounded-full appearance-none border-none cursor-pointer disabled:opacity-60"
               >
                 {guardandoId === u.id ? "Guardando…" : "Guardar cambios"}
+              </button>
+            )}
+
+            {u.email && (
+              <button
+                type="button"
+                onClick={() => mandarEnlaceClave(u)}
+                disabled={enlaceClave?.id === u.id && enlaceClave.estado === "enviando"}
+                title="Le manda un mail para que elija una contraseña nueva"
+                className="text-xs font-semibold underline text-ink appearance-none bg-transparent border-none cursor-pointer shrink-0 disabled:opacity-60"
+              >
+                {enlaceClave?.id === u.id
+                  ? enlaceClave.estado === "enviando"
+                    ? "Mandando…"
+                    : enlaceClave.estado === "enviado"
+                      ? "Mail de clave enviado"
+                      : (enlaceClave.texto ?? "No se pudo mandar")
+                  : "Mandar mail para cambiar clave"}
               </button>
             )}
 

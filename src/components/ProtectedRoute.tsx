@@ -2,6 +2,7 @@ import { Navigate, Outlet, useLocation } from "react-router-dom";
 import { useAuth } from "../lib/auth";
 import { BloqueoBiometrico } from "./BloqueoBiometrico";
 import { guardarDestino } from "../lib/destino";
+import { enRecuperacion } from "../lib/recuperacion";
 
 function PantallaCargando() {
   return (
@@ -30,6 +31,8 @@ export function RutaProtegida() {
     if (/[?&](lista|tema)=/.test(location.search)) guardarDestino(location.pathname + location.search);
     return <Navigate to="/" replace />;
   }
+  // Entró con el enlace de "Olvidé mi contraseña": primero la clave nueva.
+  if (enRecuperacion()) return <Navigate to="/nueva-clave" replace />;
   return (
     <BloqueoBiometrico>
       <Outlet />

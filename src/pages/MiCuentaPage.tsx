@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
 import { useAuth, esLicenciaDj } from "../lib/auth";
+import FormCambiarClave from "../components/FormCambiarClave";
 import { supabase } from "../lib/supabase";
 import { formatearFecha, mensajeErrorAmigable, rotuloEstadoSuscripcion } from "../lib/format";
 import type { PerfilUpdate } from "../lib/types";
@@ -255,6 +256,15 @@ export default function MiCuentaPage() {
       >
         Ver detalles de pago / suscripción →
       </Link>
+
+      {/* Cambiar contraseña: la escribe la persona; Supabase la guarda
+          cifrada, así que nadie (ni el admin) puede verla después. */}
+      <details className="bg-card rounded-2xl p-6 border border-border-soft">
+        <summary className="text-sm font-semibold text-ink cursor-pointer">Cambiar contraseña</summary>
+        <div className="mt-4">
+          <FormCambiarClave />
+        </div>
+      </details>
 
       {/* Bloqueo biométrico: a pedido de Edgar, para que si alguien
           agarra el celular y abre la app instalada, no pueda entrar sin

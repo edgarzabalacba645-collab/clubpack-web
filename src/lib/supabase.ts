@@ -1,4 +1,5 @@
 import { createClient } from "@supabase/supabase-js";
+import { detectarEnlaceDeRecuperacion } from "./recuperacion";
 
 const supabaseUrl = import.meta.env.VITE_SUPABASE_URL;
 
@@ -32,6 +33,9 @@ if (!supabaseUrl || !supabaseAnonKey) {
 // inferencia automática. El día que corran `supabase gen types
 // typescript` contra el proyecto real, ese archivo generado sí se puede
 // pasar a `createClient<Database>` sin este problema.
+// Antes de crear el cliente: él lee el enlace del mail y limpia la URL.
+detectarEnlaceDeRecuperacion();
+
 export const supabase = createClient(supabaseUrl, supabaseAnonKey, {
   auth: {
     persistSession: true,

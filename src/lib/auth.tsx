@@ -8,6 +8,7 @@ import {
 import type { Session } from "@supabase/supabase-js";
 import { supabase } from "./supabase";
 import type { Perfil } from "./types";
+import { marcarRecuperacion, terminarRecuperacion, urlNuevaClave } from "./recuperacion";
 
 interface AuthContextValue {
   /** null mientras carga la sesión inicial; undefined no existe, siempre es Session | null una vez listo */
@@ -21,6 +22,10 @@ interface AuthContextValue {
   ) => Promise<{ error: string | null; necesitaConfirmacion: boolean }>;
   signOut: () => Promise<void>;
   recargarPerfil: () => Promise<void>;
+  /** Manda el mail de "Olvidé mi contraseña" (enlace de un solo uso). */
+  pedirEnlaceClave: (email: string) => Promise<{ error: string | null }>;
+  /** Pone una contraseña nueva a la sesión actual. */
+  cambiarClave: (nueva: string) => Promise<{ error: string | null }>;
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
@@ -56,8 +61,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (activo) setCargando(false);
     });
 
-    const { data: listener } = supabase.auth.onAuthStateChange(async (_event, nuevaSesion) => {
+    const { data: listener } = supabase.auth.onAuthStateChange(async (evento, nuevaSesion) => {
       if (!activo) return;
+      if (evento === "PASSWORD_RECOVERY") marcarRecuperacion();
       setSession(nuevaSesion);
       if (nuevaSesion) {
         const p = await fetchPerfil(nuevaSesion.user.id);
@@ -84,7 +90,24 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return { error: null, necesitaConfirmacion: !data.session };
   };
 
+  // "Olvidé mi contraseña": Supabase manda el mail con el enlace de un
+  // solo uso (vence solo). No dice si el email tiene cuenta o no.
+  const pedirEnlaceClave: AuthContextValue["pedirEnlaceClave"] = async (email) => {
+    const { error } = await supabase.auth.resetPasswordForEmail(email.trim(), { redirectTo: urlNuevaClave() });
+    return { error: error ? traducirError(error.message) : null };
+  };
+
+  // Cambia la contraseña de la sesión actual (desde Mi cuenta o desde
+  // la pantalla a la que lleva el mail). La escribe la persona; nadie más
+  // la ve: Supabase la guarda cifrada.
+  const cambiarClave: AuthContextValue["cambiarClave"] = async (nueva) => {
+    const { error } = await supabase.auth.updateUser({ password: nueva });
+    if (!error) terminarRecuperacion();
+    return { error: error ? traducirError(error.message) : null };
+  };
+
   const signOut = async () => {
+    terminarRecuperacion();
     await supabase.auth.signOut();
   };
 
@@ -96,7 +119,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   return (
     <AuthContext.Provider
-      value={{ session, perfil, cargando, signIn, signUp, signOut, recargarPerfil }}
+      value={{ session, perfil, cargando, signIn, signUp, signOut, recargarPerfil, pedirEnlaceClave, cambiarClave }}
     >
       {children}
     </AuthContext.Provider>
@@ -157,5 +180,12 @@ function traducirError(mensaje: string): string {
   if (m.includes("user already registered")) return "Ya existe una cuenta con ese email.";
   if (m.includes("password should be at least")) return "La contraseña debe tener al menos 6 caracteres.";
   if (m.includes("unable to validate email")) return "Ese email no parece válido.";
+  if (m.includes("should be different from the old")) return "La contraseña nueva tiene que ser distinta de la anterior.";
+  if (m.includes("rate limit") || m.includes("for security purposes"))
+    return "Pediste varios enlaces seguidos. Esperá unos minutos y probá de nuevo.";
+  if (m.includes("auth session missing") || m.includes("jwt expired"))
+    return "El enlace venció o ya se usó. Pedí uno nuevo desde la pantalla de inicio.";
+  if (m.includes("weak password") || m.includes("password is known"))
+    return "Esa contraseña es muy fácil de adivinar. Probá con otra más larga.";
   return mensaje;
 }

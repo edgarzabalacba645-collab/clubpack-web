@@ -2,6 +2,7 @@ import { useState, type FormEvent } from "react";
 import { Navigate } from "react-router-dom";
 import { useAuth } from "../lib/auth";
 import { leerDestino } from "../lib/destino";
+import { enRecuperacion } from "../lib/recuperacion";
 import { useTheme } from "../lib/theme";
 import BotonTema from "../components/BotonTema";
 
@@ -87,7 +88,7 @@ function Feature({
 }
 
 export default function LoginPage() {
-  const { session, cargando, signIn, signUp } = useAuth();
+  const { session, cargando, signIn, signUp, pedirEnlaceClave } = useAuth();
   const { tema } = useTheme();
   const [tab, setTab] = useState<Tab>("login");
   const [email, setEmail] = useState("");
@@ -95,10 +96,13 @@ export default function LoginPage() {
   const [enviando, setEnviando] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [mensaje, setMensaje] = useState<string | null>(null);
+  // "¿Olvidaste tu contraseña?": solo email, manda el enlace por mail.
+  const [recuperando, setRecuperando] = useState(false);
 
   // Ya logueado: no mostrar el login. Si venía de un enlace compartido
   // (una lista), lo lleva ahí (ver lib/destino.ts; lo borra la página
   // de destino al abrirse).
+  if (!cargando && session && enRecuperacion()) return <Navigate to="/nueva-clave" replace />;
   if (!cargando && session) return <Navigate to={leerDestino() ?? "/catalogo"} replace />;
   const destinoCompartido = leerDestino() ?? "";
   const queCompartieron = destinoCompartido.includes("lista=")
@@ -115,7 +119,14 @@ export default function LoginPage() {
     setMensaje(null);
     setEnviando(true);
     try {
-      if (isSignup) {
+      if (recuperando) {
+        const { error } = await pedirEnlaceClave(email);
+        if (error) setError(error);
+        else
+          setMensaje(
+            "Si ese email tiene cuenta, en unos minutos te llega un mail con un enlace para elegir una contraseña nueva. Sirve una sola vez y vence en un rato. Mirá también en Spam.",
+          );
+      } else if (isSignup) {
         const { error, necesitaConfirmacion } = await signUp(email, password);
         if (error) {
           setError(error);
@@ -234,6 +245,7 @@ export default function LoginPage() {
                 type="button"
                 onClick={() => {
                   setTab("login");
+                  setRecuperando(false);
                   setError(null);
                   setMensaje(null);
                 }}
@@ -245,6 +257,7 @@ export default function LoginPage() {
                 type="button"
                 onClick={() => {
                   setTab("signup");
+                  setRecuperando(false);
                   setError(null);
                   setMensaje(null);
                 }}
@@ -271,22 +284,28 @@ export default function LoginPage() {
                 />
               </div>
 
+              {recuperando ? (
+                <p className="text-sm text-muted m-0 -mt-1">
+                  Poné el email de tu cuenta y te mandamos un enlace para elegir una contraseña nueva.
+                </p>
+              ) : (
               <div className="flex flex-col gap-1.5">
-                <label htmlFor="password" className="text-[13px] font-semibold text-body">
-                  Contraseña
-                </label>
-                <input
-                  id="password"
-                  type="password"
-                  required
-                  minLength={6}
-                  autoComplete={isSignup ? "new-password" : "current-password"}
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  placeholder="••••••••"
-                  className="px-3.5 py-3 rounded-[10px] border-[1.5px] border-border text-[15px] font-sans bg-[color:var(--color-cream-soft)] focus:outline-2 focus:outline-accent focus:outline-offset-1"
-                />
-              </div>
+                  <label htmlFor="password" className="text-[13px] font-semibold text-body">
+                    Contraseña
+                  </label>
+                  <input
+                    id="password"
+                    type="password"
+                    required
+                    minLength={6}
+                    autoComplete={isSignup ? "new-password" : "current-password"}
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    placeholder="••••••••"
+                    className="px-3.5 py-3 rounded-[10px] border-[1.5px] border-border text-[15px] font-sans bg-[color:var(--color-cream-soft)] focus:outline-2 focus:outline-accent focus:outline-offset-1"
+                  />
+                </div>
+              )}
 
               {error && (
                 <p role="alert" className="text-sm text-accent font-medium m-0">
@@ -302,9 +321,29 @@ export default function LoginPage() {
                 disabled={enviando}
                 className="mt-1.5 py-[13px] rounded-[10px] appearance-none border-none bg-accent text-white text-[15px] font-bold font-sans cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/40 focus-visible:ring-offset-2"
               >
-                {enviando ? "Un momento…" : isSignup ? "Crear cuenta" : "Entrar"}
+                {enviando
+                  ? "Un momento…"
+                  : recuperando
+                    ? "Mandarme el enlace"
+                    : isSignup
+                      ? "Crear cuenta"
+                      : "Entrar"}
               </button>
             </form>
+
+            {!isSignup && (
+              <button
+                type="button"
+                onClick={() => {
+                  setRecuperando(!recuperando);
+                  setError(null);
+                  setMensaje(null);
+                }}
+                className="mt-4 text-sm font-semibold underline text-ink appearance-none bg-transparent border-none cursor-pointer p-0"
+              >
+                {recuperando ? "Volver a iniciar sesión" : "¿Olvidaste tu contraseña?"}
+              </button>
+            )}
 
             {isSignup && (
               <p className="mt-[18px] text-[12.5px] text-muted-2 leading-[1.5] m-0">
