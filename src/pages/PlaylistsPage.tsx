@@ -22,6 +22,7 @@ import ListaTracks, { IconoBajar, type AccionesFila } from "../components/ListaT
 import CaratulaPlaylist from "../components/CaratulaPlaylist";
 import BotonOffline from "../components/BotonOffline";
 import AvisoSuscripcionModal from "../components/AvisoSuscripcionModal";
+import { CasillaPrivada, IconoCandado, LISTA_NUEVA_PRIVADA } from "../lib/listaPrivada";
 
 function IconoPlay() {
   return (
@@ -77,6 +78,8 @@ interface PlaylistFila {
   descripcion: string | null;
   creado_por: string | null;
   fecha_creacion: string;
+  /** false = privada (solo la ve quien la creó y el Admin). */
+  es_publica: boolean;
   perfiles: { nombre_dj: string | null } | null;
 }
 
@@ -174,6 +177,8 @@ export default function PlaylistsPage() {
   const [bpmMinGen, setBpmMinGen] = useState("");
   const [bpmMaxGen, setBpmMaxGen] = useState("");
   const [generando, setGenerando] = useState(false);
+  const [generarPrivada, setGenerarPrivada] = useState(LISTA_NUEVA_PRIVADA);
+  const [cambiandoPrivacidadId, setCambiandoPrivacidadId] = useState<string | null>(null);
 
   // Recalcula qué playlists están 100% guardadas offline cada vez que
   // cambia la lista de tracks por playlist, o algo offline en CUALQUIER
@@ -267,6 +272,7 @@ export default function PlaylistsPage() {
           nombre,
           descripcion: "Generada automáticamente por género/BPM.",
           creado_por: session?.user.id,
+          es_publica: !generarPrivada,
         })
         .select()
         .single();
@@ -315,6 +321,12 @@ export default function PlaylistsPage() {
   // etc.). Donde no hay menú para compartir (algunas compus), copia el
   // enlace para pegarlo.
   async function compartirPlaylist(playlist: PlaylistFila) {
+    if (playlist.es_publica === false) {
+      setAviso(
+        `"${playlist.nombre}" es privada: si mandás el enlace, nadie más la va a poder abrir. Tocá el candado para hacerla pública y compartila.`,
+      );
+      return;
+    }
     const url = enlaceLista(playlist.id);
     const r = await compartirEnlace(playlist.nombre, `Escuchá la lista "${playlist.nombre}" en PLAYLIST`, url);
     if (r === "copiado") setAviso("Copié el enlace de la lista. Pegalo en WhatsApp o donde quieras compartirlo.");
@@ -327,7 +339,7 @@ export default function PlaylistsPage() {
     try {
       const { data: playlistsData, error: errPlaylists } = await supabase
         .from("playlists")
-        .select("id, nombre, descripcion, creado_por, fecha_creacion, perfiles(nombre_dj)")
+        .select("id, nombre, descripcion, creado_por, fecha_creacion, es_publica, perfiles(nombre_dj)")
         .order("fecha_creacion", { ascending: false });
       if (errPlaylists) throw errPlaylists;
 
@@ -507,6 +519,26 @@ export default function PlaylistsPage() {
     }
   }
 
+  async function cambiarPrivacidad(playlist: PlaylistFila) {
+    const esPublica = playlist.es_publica === false;
+    setCambiandoPrivacidadId(playlist.id);
+    setAviso(null);
+    try {
+      const { error } = await supabase.from("playlists").update({ es_publica: esPublica }).eq("id", playlist.id);
+      if (error) throw error;
+      setPlaylists((prev) => prev.map((p) => (p.id === playlist.id ? { ...p, es_publica: esPublica } : p)));
+      setAviso(
+        esPublica
+          ? `"${playlist.nombre}" ahora es pública: la ven todos.`
+          : `"${playlist.nombre}" ahora es privada: solo la ves vos.`,
+      );
+    } catch (e) {
+      setAviso(mensajeErrorAmigable(e));
+    } finally {
+      setCambiandoPrivacidadId(null);
+    }
+  }
+
   async function handleBorrar(playlist: PlaylistFila) {
     setBorrandoId(playlist.id);
     setAviso(null);
@@ -599,6 +631,7 @@ export default function PlaylistsPage() {
               className="px-3 py-2 rounded-lg border border-border text-sm bg-cream-soft"
             />
           </div>
+          <CasillaPrivada privada={generarPrivada} onChange={setGenerarPrivada} id="generar-lista-privada" />
           <button
             type="button"
             onClick={generarPlaylist}
@@ -613,7 +646,7 @@ export default function PlaylistsPage() {
       {listaCompartidaNoVisible && (
         <div className="text-sm bg-card border border-border-soft rounded-xl px-4 py-3 flex flex-col gap-2">
           {tieneAccesoActivo(perfil) ? (
-            <p className="m-0">La lista que te compartieron ya no está disponible.</p>
+            <p className="m-0">La lista que te compartieron ya no está disponible o es privada.</p>
           ) : (
             <>
               <p className="m-0">
@@ -680,6 +713,11 @@ export default function PlaylistsPage() {
                   <div className="min-w-0 flex-1">
                     <h2 className="font-display font-bold text-base m-0 truncate">{p.nombre}</h2>
                     <p className="text-xs text-muted mt-0.5 m-0 truncate">
+                      {p.es_publica === false && (
+                        <span className="inline-flex items-center gap-0.5 font-semibold text-ink align-[-2px]">
+                          <IconoCandado className="w-3 h-3" /> Privada ·{" "}
+                        </span>
+                      )}
                       {p.perfiles?.nombre_dj ?? "—"} · {formatearFecha(p.fecha_creacion)} ·{" "}
                       {tracks.length} track{tracks.length === 1 ? "" : "s"}
                     </p>
@@ -744,6 +782,21 @@ export default function PlaylistsPage() {
                       className="shrink-0 p-2 flex items-center justify-center rounded-lg border border-border hover:border-ink transition-colors appearance-none bg-transparent cursor-pointer disabled:opacity-50"
                     >
                       {descargandoId === p.id ? <span className="text-xs px-0.5">…</span> : <IconoBajar />}
+                    </button>
+                  )}
+
+                  {esDueno && (
+                    <button
+                      type="button"
+                      onClick={() => void cambiarPrivacidad(p)}
+                      disabled={cambiandoPrivacidadId === p.id}
+                      aria-label={p.es_publica === false ? `Hacer pública ${p.nombre}` : `Hacer privada ${p.nombre}`}
+                      title={p.es_publica === false ? "Privada: tocá para hacerla pública" : "Pública: tocá para hacerla privada"}
+                      className={`shrink-0 p-2 flex items-center justify-center rounded-lg border transition-colors appearance-none cursor-pointer disabled:opacity-50 ${
+                        p.es_publica === false ? "border-ink bg-ink text-cream" : "border-border bg-transparent hover:border-ink"
+                      }`}
+                    >
+                      <IconoCandado abierto={p.es_publica !== false} />
                     </button>
                   )}
 

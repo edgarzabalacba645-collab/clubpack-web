@@ -195,6 +195,8 @@ export interface Playlist {
   descripcion: string | null;
   creado_por: string | null;
   fecha_creacion: string;
+  /** false = privada: la ve solo quien la creó (y el Admin). sql/035. */
+  es_publica?: boolean;
 }
 
 export interface PlaylistTrack {

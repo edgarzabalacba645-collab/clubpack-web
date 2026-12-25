@@ -35,6 +35,7 @@ import MenuContextualTrack, { subtituloTrack } from "../components/MenuContextua
 import PortadaReproducir, { MarcasFila } from "../components/PortadaReproducir";
 import { FONDO_FILA_ACTUAL } from "../components/ListaTracks";
 import AvisoSuscripcionModal from "../components/AvisoSuscripcionModal";
+import { CasillaPrivada, LISTA_NUEVA_PRIVADA } from "../lib/listaPrivada";
 
 interface TrackFila {
   id: string;
@@ -237,6 +238,7 @@ export default function CatalogoPage() {
   const [progresoZip, setProgresoZip] = useState<{ hechos: number; total: number } | null>(null);
   const [guardandoPlaylist, setGuardandoPlaylist] = useState(false);
   const [nombrePlaylist, setNombrePlaylist] = useState("");
+  const [listaPrivada, setListaPrivada] = useState(LISTA_NUEVA_PRIVADA);
   const [mostrarFormPlaylist, setMostrarFormPlaylist] = useState(false);
   // Playlists a las que este usuario les puede sumar temas (las propias,
   // o todas si es admin — mismo criterio que para editar/borrar una
@@ -655,6 +657,7 @@ export default function CatalogoPage() {
       return;
     }
     setMostrarFormPlaylist(true);
+    setListaPrivada(LISTA_NUEVA_PRIVADA);
     setPlaylistDestino("");
     setAvisoAccion(null);
     try {
@@ -726,6 +729,7 @@ export default function CatalogoPage() {
         const nuevaPlaylist: PlaylistInsert = {
           nombre: nombrePlaylist.trim(),
           creado_por: session.user.id,
+          es_publica: !listaPrivada,
         };
         const { data: playlist, error: errPlaylist } = await supabase
           .from("playlists")
@@ -1794,6 +1798,9 @@ export default function CatalogoPage() {
                 placeholder="Nombre de la playlist"
                 className="px-3 py-2.5 rounded-lg border border-border text-sm bg-cream-soft"
               />
+            )}
+            {!playlistDestino && (
+              <CasillaPrivada privada={listaPrivada} onChange={setListaPrivada} id="catalogo-lista-privada" />
             )}
 
             {/* Antes, si esto fallaba (ej. error de red o de permisos), el

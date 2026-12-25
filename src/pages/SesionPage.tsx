@@ -10,6 +10,7 @@ import { ApiError, descargarVariosComoZip, descargarZip, ordenarArchivosComoTrac
 import { mostrarAviso } from "../lib/avisos";
 import ListaTracks from "../components/ListaTracks";
 import AvisoSuscripcionModal from "../components/AvisoSuscripcionModal";
+import { CasillaPrivada, LISTA_NUEVA_PRIVADA } from "../lib/listaPrivada";
 import {
   CONFIG_INICIAL,
   MINUTOS_POR_GENERO_INICIAL,
@@ -110,6 +111,7 @@ export default function SesionPage() {
   const [busquedaArtista, setBusquedaArtista] = useState("");
 
   const [nombreLista, setNombreLista] = useState(() => `Sesión ${formatearFecha(new Date().toISOString())}`);
+  const [listaPrivada, setListaPrivada] = useState(LISTA_NUEVA_PRIVADA);
   const [guardandoLista, setGuardandoLista] = useState(false);
   const [listaGuardadaId, setListaGuardadaId] = useState<string | null>(null);
   const [progresoZip, setProgresoZip] = useState<{ hechos: number; total: number } | null>(null);
@@ -334,7 +336,7 @@ export default function SesionPage() {
     try {
       const { data: lista, error: errL } = await supabase
         .from("playlists")
-        .insert({ nombre, creado_por: session?.user.id })
+        .insert({ nombre, creado_por: session?.user.id, es_publica: !listaPrivada })
         .select()
         .single();
       if (errL || !lista) throw errL ?? new Error("No se pudo crear la lista.");
@@ -966,6 +968,9 @@ export default function SesionPage() {
               >
                 {guardandoLista ? "Guardando…" : listaGuardadaId ? "Guardada" : "Guardar como lista"}
               </button>
+              {!listaGuardadaId && (
+                <CasillaPrivada privada={listaPrivada} onChange={setListaPrivada} id="sesion-lista-privada" />
+              )}
               <button
                 type="button"
                 onClick={() => void bajarZip()}

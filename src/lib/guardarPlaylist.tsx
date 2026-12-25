@@ -3,6 +3,7 @@ import { supabase } from "./supabase";
 import { useAuth, tieneAccesoActivo, MENSAJE_SIN_ACCESO_ACTIVO } from "./auth";
 import { mensajeErrorAmigable } from "./format";
 import { mostrarAviso } from "./avisos";
+import { CasillaPrivada, LISTA_NUEVA_PRIVADA } from "./listaPrivada";
 
 /**
  * Mismo flujo "sumar a una playlist existente o crear una nueva" que ya
@@ -17,6 +18,7 @@ export function useGuardarPlaylist() {
   const [abierto, setAbierto] = useState(false);
   const [trackIds, setTrackIds] = useState<string[]>([]);
   const [nombrePlaylist, setNombrePlaylist] = useState("");
+  const [privada, setPrivada] = useState(LISTA_NUEVA_PRIVADA);
   const [estadoDestino, setPlaylistDestino] = useState("");
   const playlistDestino = estadoDestino;
   const [playlistsPropias, setPlaylistsPropias] = useState<{ id: string; nombre: string }[]>([]);
@@ -42,12 +44,18 @@ export function useGuardarPlaylist() {
     }
     setTrackIds(ids);
     setNombrePlaylist(nombreSugerido);
+    setPrivada(LISTA_NUEVA_PRIVADA);
     setPlaylistDestino("");
     setError(null);
     setAviso(null);
     setAbierto(true);
     try {
-      const { data, error: errLista } = await supabase.from("playlists").select("id, nombre").order("nombre");
+      // Solo las propias (el Admin, todas): en una lista ajena no se
+      // pueden sumar temas (policy de playlist_tracks), y con las listas
+      // privadas tampoco tiene sentido ofrecer las de otros.
+      let query = supabase.from("playlists").select("id, nombre").order("nombre");
+      if (perfil?.rol !== "admin") query = query.eq("creado_por", session?.user.id ?? "");
+      const { data, error: errLista } = await query;
       if (!errLista && data) setPlaylistsPropias(data as { id: string; nombre: string }[]);
     } catch {
       // el selector de "sumar a..." queda vacío (solo "Nueva playlist") si esto falla
@@ -98,7 +106,7 @@ export function useGuardarPlaylist() {
       } else {
         const { data: playlist, error: errPlaylist } = await supabase
           .from("playlists")
-          .insert({ nombre: nombrePlaylist.trim(), creado_por: session?.user.id })
+          .insert({ nombre: nombrePlaylist.trim(), creado_por: session?.user.id, es_publica: !privada })
           .select()
           .single();
         if (errPlaylist || !playlist) throw errPlaylist ?? new Error("No se pudo crear la playlist.");
@@ -127,6 +135,8 @@ export function useGuardarPlaylist() {
     trackIds,
     nombrePlaylist,
     setNombrePlaylist,
+    privada,
+    setPrivada,
     playlistDestino,
     setPlaylistDestino,
     playlistsPropias,
@@ -150,6 +160,8 @@ export function ModalGuardarPlaylist({ estado }: { estado: EstadoGuardarPlaylist
     trackIds,
     nombrePlaylist,
     setNombrePlaylist,
+    privada,
+    setPrivada,
     playlistDestino,
     setPlaylistDestino,
     playlistsPropias,
@@ -206,6 +218,7 @@ export function ModalGuardarPlaylist({ estado }: { estado: EstadoGuardarPlaylist
             className="px-3 py-2.5 rounded-lg border border-border text-sm bg-cream-soft"
           />
         )}
+        {!playlistDestino && <CasillaPrivada privada={privada} onChange={setPrivada} id="guardar-lista-privada" />}
 
         {error && <p className="text-sm text-accent font-medium m-0">{error}</p>}
 
