@@ -23,6 +23,9 @@ const CLAVE_SHELL = "/"; // toda ruta de la SPA (/catalogo, /playlists, etc.) si
 function esPedidoDeCascaron(request) {
   if (request.method !== "GET") return false;
   const url = new URL(request.url);
+  // /app/ (el APK de Android y su version.json) va siempre directo a la
+  // red: no es parte del cascarón y no tiene que pisar la copia de "/".
+  if (url.origin === self.location.origin && url.pathname.startsWith("/app/")) return false;
   if (request.mode === "navigate" && url.origin === self.location.origin) return true;
   if (url.origin === self.location.origin && url.pathname.startsWith("/assets/")) return true;
   // Tipografías de Google Fonts (ver index.html) — cross-origin pero

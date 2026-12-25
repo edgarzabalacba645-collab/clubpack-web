@@ -11,10 +11,12 @@ import { useEffect, useState } from "react";
  * tenés la app": en la web agregada a inicio explica cómo quitarla; en el
  * navegador solo ofrece abrir la app.
  *
- * El APK está en el Drive de Edgar, compartido con quien tenga el link.
- * Cuando haya una versión nueva de la app, cambiar acá el enlace.
+ * El APK de la última versión está siempre en /app/playlist.apk (carpeta
+ * public/app/ de este repo, junto con version.json, que la app lee para
+ * avisar que hay versión nueva). Una versión nueva reemplaza esos dos
+ * archivos y este enlace no cambia.
  */
-export const ENLACE_APP_ANDROID = "https://drive.google.com/file/d/1K9cJk-uSHjRXALASXby-3g1zIZHM7FEP/view?usp=drivesdk";
+export const ENLACE_APP_ANDROID = "/app/playlist.apk";
 
 const CLAVE = "playlist-aviso-app-android";
 const CLAVE_YA_WEB = "playlist-aviso-ya-tenes-app-web";
@@ -154,8 +156,7 @@ export default function AvisoAppAndroid() {
             </div>
             <a
               href={ENLACE_APP_ANDROID}
-              target="_blank"
-              rel="noopener noreferrer"
+              download="PLAYLIST.apk"
               className="text-sm font-semibold bg-accent text-white px-6 py-3 rounded-full no-underline w-full text-center"
             >
               Bajar la app
@@ -163,7 +164,7 @@ export default function AvisoAppAndroid() {
             <div className="flex flex-col gap-2">
               <p className="text-sm font-semibold m-0">Cómo instalarla</p>
               <ol className="text-sm text-body leading-relaxed m-0 pl-5 flex flex-col gap-1">
-                <li>Tocá Bajar la app y, en Drive, tocá Descargar.</li>
+                <li>Tocá Bajar la app y esperá a que termine la descarga.</li>
                 <li>
                   Abrí el archivo que bajaste. Si el celu lo pide, permití instalar apps de esa fuente: la app no viene
                   de la Play Store.
