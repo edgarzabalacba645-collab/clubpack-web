@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import { BrowserRouter, Routes, Route } from "react-router-dom";
+import { BrowserRouter, Routes, Route, useNavigate } from "react-router-dom";
 import { API_BASE_URL } from "./lib/supabase";
 import LoginPage from "./pages/LoginPage";
 import NuevaClavePage from "./pages/NuevaClavePage";
@@ -92,12 +92,30 @@ function usarDespertarBackend() {
   }, []);
 }
 
+/**
+ * La app de Android, al tocar un enlace de PLAYLIST con la app ya abierta,
+ * navega con esto en vez de recargar la página (así no se corta el tema y
+ * no se dispara el aviso de "¿Querés cerrar PLAYLIST?").
+ */
+function NavegacionDesdeApp() {
+  const navigate = useNavigate();
+  useEffect(() => {
+    const w = window as unknown as { __plNavegar?: (ruta: string) => void };
+    w.__plNavegar = (ruta: string) => navigate(ruta);
+    return () => {
+      delete w.__plNavegar;
+    };
+  }, [navigate]);
+  return null;
+}
+
 export default function App() {
   usarDespertarBackend();
 
   return (
     <BrowserRouter>
       <AvisoSalirConAtras />
+      <NavegacionDesdeApp />
       <Routes>
         <Route path="/" element={<LoginPage />} />
         <Route path="/nueva-clave" element={<NuevaClavePage />} />

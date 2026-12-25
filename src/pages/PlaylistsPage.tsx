@@ -206,13 +206,21 @@ export default function PlaylistsPage() {
     };
   }, [tracksPorPlaylist]);
 
+  // Enlace de Compartir con el código de la lista: la base anota que esta
+  // cuenta la abrió (abrir_lista_compartida, sql/036) y desde ahí la ve,
+  // aunque sea privada. Si el código no corresponde, no pasa nada y la
+  // lista no aparece. Corre de nuevo cuando llega otro enlace con la
+  // página ya abierta (la app de Android navega sin recargar) o cuando la
+  // sesión termina de cargar después de abrir la página.
+  const enlaceAbiertoRef = useRef<string | null>(null);
+  const cargaInicialHechaRef = useRef(false);
   useEffect(() => {
     void (async () => {
-      // Enlace de Compartir con el código de la lista: la base anota que
-      // esta cuenta la abrió (abrir_lista_compartida, sql/036) y desde
-      // ahí la ve, aunque sea privada. Si el código no corresponde, no
-      // pasa nada y la lista no aparece.
-      if (listaCompartidaId && codigoCompartido && session?.user.id) {
+      const usuario = session?.user.id;
+      const clave = listaCompartidaId && codigoCompartido && usuario ? `${listaCompartidaId}|${codigoCompartido}|${usuario}` : null;
+      if (clave && enlaceAbiertoRef.current !== clave) {
+        enlaceAbiertoRef.current = clave;
+        cargaInicialHechaRef.current = true;
         try {
           await supabase.rpc("abrir_lista_compartida", {
             p_playlist_id: listaCompartidaId,
@@ -221,9 +229,18 @@ export default function PlaylistsPage() {
         } catch {
           // sigue igual: si no se pudo, se ve como enlace no disponible
         }
+        await cargarPlaylists();
+        return;
       }
-      await cargarPlaylists();
+      if (!cargaInicialHechaRef.current) {
+        cargaInicialHechaRef.current = true;
+        await cargarPlaylists();
+      }
     })();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [listaCompartidaId, codigoCompartido, session?.user.id]);
+
+  useEffect(() => {
     (async () => {
       try {
         const { data, error } = await supabase
@@ -595,7 +612,7 @@ export default function PlaylistsPage() {
         <h1 className="font-display font-extrabold text-3xl tracking-[-0.5px] m-0">Playlists</h1>
         <p className="text-muted text-sm mt-1">
           Generalas acá por género/BPM, o armalas a mano desde el Catálogo seleccionando tracks.
-          Visibles para todo el club.
+          Las públicas las ve todo el club; las privadas, solo vos y quien reciba su enlace.
         </p>
       </div>
 
