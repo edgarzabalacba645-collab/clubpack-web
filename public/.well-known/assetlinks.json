@@ -1,0 +1,15 @@
+[
+  {
+    "relation": [
+      "delegate_permission/common.handle_all_urls",
+      "delegate_permission/common.get_login_creds"
+    ],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "com.edgarzabala.playlist",
+      "sha256_cert_fingerprints": [
+        "AA:75:53:03:DD:4C:D4:38:23:32:66:A0:77:B0:EA:31:03:2A:EB:53:65:1D:A7:05:7E:23:41:CE:8B:7D:AC:19"
+      ]
+    }
+  }
+]
