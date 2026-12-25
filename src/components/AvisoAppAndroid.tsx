@@ -14,7 +14,7 @@ import { useEffect, useState } from "react";
  * El APK está en el Drive de Edgar, compartido con quien tenga el link.
  * Cuando haya una versión nueva de la app, cambiar acá el enlace.
  */
-export const ENLACE_APP_ANDROID = "https://drive.google.com/file/d/10oUYahcy4g_RlaN09yg76u_5KfDXkfpe/view?usp=drivesdk";
+export const ENLACE_APP_ANDROID = "https://drive.google.com/file/d/1K9cJk-uSHjRXALASXby-3g1zIZHM7FEP/view?usp=drivesdk";
 
 const CLAVE = "playlist-aviso-app-android";
 const CLAVE_YA_WEB = "playlist-aviso-ya-tenes-app-web";
