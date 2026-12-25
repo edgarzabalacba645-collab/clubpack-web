@@ -5,6 +5,7 @@ import { leerDestino } from "../lib/destino";
 import { enRecuperacion } from "../lib/recuperacion";
 import { useTheme } from "../lib/theme";
 import BotonTema from "../components/BotonTema";
+import InputClave from "../components/InputClave";
 
 type Tab = "login" | "signup";
 
@@ -293,9 +294,8 @@ export default function LoginPage() {
                   <label htmlFor="password" className="text-[13px] font-semibold text-body">
                     Contraseña
                   </label>
-                  <input
+                  <InputClave
                     id="password"
-                    type="password"
                     required
                     minLength={6}
                     autoComplete={isSignup ? "new-password" : "current-password"}

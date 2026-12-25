@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { useAuth } from "../lib/auth";
+import InputClave from "./InputClave";
 
 const claseInput =
   "px-3.5 py-3 rounded-[10px] border-[1.5px] border-border text-[15px] font-sans bg-[color:var(--color-cream-soft)] focus:outline-2 focus:outline-accent focus:outline-offset-1";
@@ -57,9 +58,8 @@ export default function FormCambiarClave({
         <label htmlFor="clave-nueva" className="text-[13px] font-semibold text-body">
           Contraseña nueva
         </label>
-        <input
+        <InputClave
           id="clave-nueva"
-          type="password"
           required
           minLength={6}
           autoComplete="new-password"
@@ -72,9 +72,8 @@ export default function FormCambiarClave({
         <label htmlFor="clave-repetida" className="text-[13px] font-semibold text-body">
           Repetila
         </label>
-        <input
+        <InputClave
           id="clave-repetida"
-          type="password"
           required
           minLength={6}
           autoComplete="new-password"
